@@ -138,3 +138,9 @@ document.addEventListener('keydown', (event) => {
         first.focus();
     }
 });
+
+document.querySelectorAll('.popup-overlay').forEach(overlay => {
+    overlay.addEventListener('click', event => {
+        if (event.target === overlay) closeAll();
+    });
+});
