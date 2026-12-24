@@ -7,6 +7,7 @@
     <link rel="icon" type="image/png" href="./res/PSA.png">
     <link rel="stylesheet" href="/vendor/bootstrap.min.css">
     <link rel="stylesheet" href="/vendor/fontawesome.min.css">
+    <link rel="stylesheet" href="/vendor/fonts.css">
     <link rel="stylesheet" href="/css/kiosk.css">
 </head>
 <body>
@@ -16,30 +17,26 @@
         <div class="card-body p-5">
             <div class="text-center mb-4">
                 <img src="/res/PSA-removebg-preview.png" alt="PSA Logo" class="psa-logo">
-                <h1 class="font-weight-bold text-white mb-2">Queue Ticketing System</h1>
-                <p class="lead font-weight-bold text-white">How can we help you today?</p>
+                <h1 class="font-weight-bold mb-2">Get Your Queue Ticket</h1>
+                <p class="lead">Select a service to get started</p>
                 <div class="gold-divider"></div>
             </div>
 
             <div class="row justify-content-center">
                 <div class="col-md-5 mb-4">
-                    <div class="card service-card text-center py-3" onclick="openSelection('national')">
-                        <div class="card-body">
-                            <i class="fas fa-id-card icon-national"></i>
-                            <h4 class="font-weight-bold mt-2">National ID</h4>
-                            <p class="text-muted small mb-0">PhilSys Registration & Updates</p>
-                        </div>
-                    </div>
+                    <button type="button" class="card service-card text-center py-3" onclick="openSelection('national')">
+                        <i class="fas fa-id-card icon-national" aria-hidden="true"></i>
+                        <span class="service-title">National ID</span>
+                        <span class="service-description">PhilSys Registration &amp; Updates</span>
+                    </button>
                 </div>
 
                 <div class="col-md-5 mb-4">
-                    <div class="card service-card text-center py-3" onclick="openSelection('civil')">
-                        <div class="card-body">
-                            <i class="fas fa-file-alt icon-civil"></i>
-                            <h4 class="font-weight-bold mt-2">Civil Registration</h4>
-                            <p class="text-muted small mb-0">Marriage & Death Certs</p>
-                        </div>
-                    </div>
+                    <button type="button" class="card service-card text-center py-3" onclick="openSelection('civil')">
+                        <i class="fas fa-file-alt icon-civil" aria-hidden="true"></i>
+                        <span class="service-title">Civil Registration</span>
+                        <span class="service-description">Marriage &amp; Death Certificates</span>
+                    </button>
                 </div>
             </div>
         </div>
@@ -47,28 +44,29 @@
 </div>
 
 <div id="selectionOverlay" class="popup-overlay">
-    <div class="popup-box text-center">
-        <h2 class="font-weight-bold text-white mb-3">Select Category</h2>
+    <div class="popup-box text-center" role="dialog" aria-modal="true" aria-labelledby="selectionTitle">
+        <h2 id="selectionTitle" class="font-weight-bold mb-2">Select Category</h2>
+        <p class="small text-muted mb-4">Choose the ticket type for this service</p>
         <button class="btn btn-primary btn-xl btn-block mb-3" onclick="requestTicket(false)">
-            <i class="fas fa-user mr-2"></i> REGULAR 
+            <i class="fas fa-user mr-2"></i> Regular
         </button>
-        <button class="btn btn-success btn-xl btn-block mb-3" onclick="requestTicket(true)">
-            <i class="fas fa-wheelchair mr-2"></i> PRIORITY
+        <button class="btn btn-priority btn-xl btn-block mb-3" onclick="requestTicket(true)">
+            <i class="fas fa-wheelchair mr-2"></i> Priority
         </button>
         <button id="updatingTicketButton" class="btn btn-warning btn-xl btn-block mb-3" onclick="requestTicket(false, true)" style="display: none;">
-            <i class="fas fa-sync-alt mr-2"></i> FOLLOW UP
+            <i class="fas fa-sync-alt mr-2"></i> Follow Up
         </button>
         <button id="lcroTicketButton" class="btn btn-info btn-xl btn-block mb-3" onclick="requestTicket(false, false, true)" style="display: none;">
             <i class="fas fa-file-signature mr-2"></i> LCRO
         </button>
-        <p class="small text-muted mb-3">Note: Priority lanes are for Pregnant Women, PWD, and Senior Citizens.</p>
+        <p class="small text-muted mb-3">Priority lanes serve pregnant women, people with disabilities, and senior citizens</p>
         <button class="btn btn-link text-muted" onclick="closeAll()">Cancel</button>
     </div>
 </div>
 
 <div id="resultOverlay" class="popup-overlay">
-    <div class="popup-box text-center">
-        <div id="resultContent"></div>
+    <div class="popup-box text-center" role="dialog" aria-modal="true" aria-live="polite" aria-label="Ticket result">
+        <div id="resultContent" aria-live="polite"></div>
     </div>
 </div>
 
