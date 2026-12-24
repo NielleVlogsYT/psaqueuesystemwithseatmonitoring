@@ -3,6 +3,7 @@ let currentService = '';
 let currentPriority = false;
 let ticketTimeoutId = null;
 let isProcessing = false;
+let dialogTrigger = null;
 
 const serviceNames = {
     national: { title: 'National ID', prefix: 'NID' },
@@ -13,7 +14,11 @@ function openSelection(service) {
     currentService = service;
     document.getElementById('updatingTicketButton').style.display = service === 'national' ? 'block' : 'none';
     document.getElementById('lcroTicketButton').style.display = service === 'civil' ? 'block' : 'none';
-    document.getElementById('selectionOverlay').style.display = 'flex';
+    const overlay = document.getElementById('selectionOverlay');
+    dialogTrigger = document.activeElement;
+    overlay.style.display = 'flex';
+    const firstOption = Array.from(overlay.querySelectorAll('button')).find(button => getComputedStyle(button).display !== 'none');
+    if (firstOption) firstOption.focus();
 }
 
 function closeAll() {
@@ -26,6 +31,10 @@ function closeAll() {
     currentPriority = false;
     isProcessing = false;
     document.querySelectorAll('#selectionOverlay .btn').forEach(b => b.disabled = false);
+    if (dialogTrigger) {
+        dialogTrigger.focus();
+        dialogTrigger = null;
+    }
 }
 
 function requestTicket(isPriority, isUpdating = false, isLcro = false) {
@@ -71,6 +80,7 @@ function showResult(ticketData) {
     `;
 
     resultOverlay.style.display = 'flex';
+    resultOverlay.querySelector('button').focus();
     
     if (ticketTimeoutId) {
         clearTimeout(ticketTimeoutId);
@@ -98,6 +108,33 @@ socket.on('ticket_error', (err) => {
         <button class="btn btn-outline-primary mt-2" onclick="closeAll()">OK</button>
     `;
     resultOverlay.style.display = 'flex';
+    resultOverlay.querySelector('button').focus();
     isProcessing = false;
     document.querySelectorAll('#selectionOverlay .btn').forEach(b => b.disabled = false);
+});
+
+document.addEventListener('keydown', (event) => {
+    const overlay = Array.from(document.querySelectorAll('.popup-overlay')).find(item => item.style.display === 'flex');
+    if (!overlay) return;
+
+    if (event.key === 'Escape') {
+        event.preventDefault();
+        closeAll();
+        return;
+    }
+
+    if (event.key !== 'Tab') return;
+    const focusable = Array.from(overlay.querySelectorAll('button:not(:disabled)'))
+        .filter(button => getComputedStyle(button).display !== 'none');
+    if (!focusable.length) return;
+
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (!overlay.contains(document.activeElement) || (event.shiftKey && document.activeElement === first)) {
+        event.preventDefault();
+        last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+    }
 });
