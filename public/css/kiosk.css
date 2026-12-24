@@ -488,6 +488,31 @@ a:focus-visible {
     }
 }
 
+@media (min-width: 768px) {
+    .popup-box {
+        max-width: 800px;
+        padding: 48px !important;
+    }
+
+    .popup-box h2 {
+        font-size: 2.25rem;
+    }
+
+    .popup-box p.small {
+        font-size: 1rem;
+        line-height: 1.5;
+    }
+
+    .popup-box .btn-xl {
+        min-height: 88px;
+        font-size: 1.4rem;
+    }
+
+    .popup-box .btn-link {
+        font-size: 1.1rem;
+    }
+}
+
 @media (prefers-reduced-motion: reduce) {
     *,
     *::before,
