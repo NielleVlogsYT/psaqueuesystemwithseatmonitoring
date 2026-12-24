@@ -1,0 +1,23 @@
+{
+  "dependencies": {
+    "ex": "^0.1.4",
+    "express": "^5.2.1",
+    "googleapis": "^171.4.0",
+    "mongodb": "^7.2.0",
+    "mysql2": "^3.24.6",
+    "nodemailer": "^9.0.0",
+    "socket.io": "^4.5.4"
+  },
+  "name": "psa-queuing",
+  "version": "1.0.0",
+  "type": "commonjs",
+  "description": "",
+  "main": "server.js",
+  "scripts": {
+    "test": "node --test tools/test-offline.cjs",
+    "start": "node server.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC"
+}

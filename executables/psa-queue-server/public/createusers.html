@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PSA Queuing - Create User</title>
+    <link rel="icon" type="image/png" href="./res/PSA.png">
+    <link href="/vendor/fonts.css" rel="stylesheet">
+    <link rel="stylesheet" href="/vendor/fontawesome.min.css">
+    <script>if (window.self !== window.top) document.documentElement.classList.add('embedded');</script>
+    
+    <style>
+        :root {
+            --primary-blue: #3b82f6;
+            --primary-blue-hover: #2563eb;
+            --glass-bg: rgba(25, 30, 45, 0.65);
+            --glass-border: rgba(255, 255, 255, 0.15);
+            --text-main: #f8fafc;
+            --text-muted: #cbd5e1;
+            --input-bg: rgba(15, 23, 42, 0.4);
+            --error-color: #ef4444;
+            --success-color: #10b981;
+        }
+
+        * { 
+            box-sizing: border-box; 
+            margin: 0; 
+            padding: 0; 
+        }
+
+        body { 
+            font-family: 'Inter', sans-serif; 
+            min-height: 100vh; 
+            display: flex; 
+            align-items: center; 
+            justify-content: center; 
+            /* Added a dark overlay to the background image so the form pops out more */
+            background: linear-gradient(135deg, rgba(15, 23, 42, 0.8), rgba(15, 23, 42, 0.5)), 
+                        url('./res/Philippine-Statistics-Authority-PSA.png') center / cover fixed;
+            color: var(--text-main);  
+            animation: fadeIn 0.6s ease-in-out forwards; 
+        }
+        
+        @keyframes fadeIn { 
+            0% { opacity: 0; } 
+            100% { opacity: 1; } 
+        }
+
+        @media (prefers-reduced-motion: no-preference) { 
+            @view-transition { navigation: auto; } 
+        }
+        
+        .container {
+            width: 100%;
+            max-width: 650px;
+            padding: 20px;
+            z-index: 2;
+        }
+
+        /* --- HEADER --- */
+        .header {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+
+        .header h1 {
+            color: #ffffff;
+            font-size: 2.8rem;
+            font-weight: 800;
+            margin-bottom: 8px;
+            letter-spacing: -0.5px;
+            text-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+        }
+
+        .header p {
+            color: var(--text-muted);
+            font-size: 1rem;
+            font-weight: 400;
+            text-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+        }
+
+        /* --- GLASSMORPHISM CARD --- */
+        .glass-card { 
+            background: var(--glass-bg);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            padding: 40px; 
+            border-radius: 24px; 
+            border: 1px solid var(--glass-border);
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5), 
+                        inset 0 0 20px rgba(255, 255, 255, 0.02); 
+            position: relative; 
+        }
+
+        /* --- FORM LAYOUT --- */
+        .input-row { 
+            display: flex; 
+            gap: 15px; 
+            margin-bottom: 20px; 
+        }
+
+        .input-group { 
+            flex: 1; 
+            text-align: left; 
+            margin-bottom: 20px; 
+        }
+
+        .input-row .input-group { 
+            margin-bottom: 0; 
+        }
+        
+        .input-label { 
+            display: block; 
+            font-size: 0.75rem; 
+            color: var(--text-muted); 
+            margin-bottom: 8px; 
+            margin-left: 5px; 
+            font-weight: 600; 
+            text-transform: uppercase; 
+            letter-spacing: 1px;
+        }
+
+        .input-wrapper { 
+            position: relative; 
+        }
+
+        .input-wrapper i { 
+            position: absolute; 
+            left: 16px; 
+            top: 50%; 
+            transform: translateY(-50%); 
+            color: rgba(255, 255, 255, 0.5); 
+            font-size: 1rem; 
+            z-index: 5;
+            transition: color 0.3s ease;
+        }
+        
+        /* --- INPUT FIELDS --- */
+        .input-group input, 
+        .input-group select { 
+            width: 100%; 
+            padding: 14px 15px 14px 45px; 
+            border: 1px solid var(--glass-border); 
+            border-radius: 12px; 
+            font-size: 0.95rem; 
+            font-family: inherit; 
+            transition: all 0.3s ease; 
+            background: var(--input-bg); 
+            color: #ffffff;
+        }
+        
+        .input-group input:focus, 
+        .input-group select:focus { 
+            border-color: var(--primary-blue); 
+            outline: none; 
+            background: rgba(15, 23, 42, 0.7);
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.25);
+        }
+
+        .input-group input:focus + i {
+            color: var(--primary-blue);
+        }
+
+        .input-group input::placeholder { 
+            color: rgba(255, 255, 255, 0.3); 
+        }
+
+        .input-group select option { 
+            background: #1e293b; 
+            color: white; 
+        }
+        
+        /* --- BUTTONS --- */
+        .btn-primary { 
+            width: 100%; 
+            padding: 16px; 
+            background: var(--primary-blue); 
+            color: #ffffff; 
+            border: none; 
+            border-radius: 12px; 
+            font-size: 1.05rem; 
+            font-weight: 600; 
+            cursor: pointer; 
+            transition: all 0.3s ease; 
+            margin-top: 10px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+        }
+
+        .btn-primary:hover { 
+            background: var(--primary-blue-hover); 
+            transform: translateY(-2px); 
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.2);
+        }
+
+        .btn-primary:disabled {
+            background: #475569;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .btn-back {
+            display: inline-flex;
+            align-items: center;
+            margin-top: 25px;
+            color: var(--text-muted);
+            text-decoration: none;
+            font-size: 0.95rem;
+            font-weight: 500;
+            transition: color 0.3s;
+        }
+
+        .btn-back:hover { 
+            color: #ffffff; 
+        }
+
+        .btn-back i { 
+            margin-right: 8px; 
+        }
+
+        /* --- UTILITIES & MODAL --- */
+        .status-msg { 
+            color: var(--error-color); 
+            font-size: 0.9rem; 
+            margin-top: 15px; 
+            font-weight: 600; 
+            text-align: center;
+        }
+
+        .modal-overlay { 
+            display: none; 
+            position: fixed; 
+            top: 0; left: 0; right: 0; bottom: 0; 
+            background: rgba(0, 0, 0, 0.8); 
+            backdrop-filter: blur(8px); 
+            z-index: 1000; 
+            align-items: center; 
+            justify-content: center; 
+        }
+
+        .modal-overlay.active { 
+            display: flex; 
+        }
+
+        .modal-content { 
+            background: #1e293b; 
+            border-radius: 20px; 
+            padding: 40px 30px; 
+            max-width: 450px; 
+            width: 90%; 
+            border: 1px solid var(--glass-border); 
+            text-align: center;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+        }
+
+        .modal-content h2 {
+            color: var(--success-color);
+            margin-bottom: 15px;
+            font-size: 1.8rem;
+        }
+
+        .modal-content p {
+            color: var(--text-muted);
+            font-size: 1rem;
+            line-height: 1.6;
+            margin-bottom: 30px;
+        }
+
+        .modal-content strong {
+            color: #38bdf8;
+        }
+
+        html.embedded body {
+            min-height: 0;
+            display: block;
+            background: transparent;
+            color: #0f172a;
+            animation: none;
+        }
+
+        html.embedded .container {
+            max-width: none;
+            padding: 0;
+        }
+
+        html.embedded .header {
+            margin-bottom: 18px;
+        }
+
+        html.embedded .header h1 {
+            color: #134299;
+            font-size: 1.8rem;
+            text-shadow: none;
+        }
+
+        html.embedded .header p {
+            color: #64748b;
+            text-shadow: none;
+        }
+
+        html.embedded .glass-card {
+            background: #fff;
+            backdrop-filter: none;
+            -webkit-backdrop-filter: none;
+            padding: 24px;
+            border: 1px solid #e2e8f0;
+            border-radius: 12px;
+            box-shadow: none;
+        }
+
+        html.embedded .input-label {
+            color: #475569;
+        }
+
+        html.embedded .input-wrapper i {
+            color: #64748b;
+        }
+
+        html.embedded .input-group input,
+        html.embedded .input-group select {
+            background: #fff;
+            color: #0f172a;
+            border-color: #cbd5e1;
+        }
+
+        html.embedded .input-group input::placeholder {
+            color: #94a3b8;
+        }
+
+        html.embedded .btn-back {
+            color: #475569;
+        }
+
+        html.embedded .btn-back:hover {
+            color: #134299;
+        }
+
+        @media (max-width: 640px) {
+            html.embedded .input-row {
+                flex-direction: column;
+                gap: 0;
+            }
+
+            html.embedded .input-row .input-group {
+                margin-bottom: 16px;
+            }
+
+            html.embedded .glass-card {
+                padding: 18px;
+            }
+
+            html.embedded .header h1 {
+                font-size: 1.5rem;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <div class="header">
+            <h1>Create Account</h1>
+            <p>Register a new staff or system admin</p>
+        </div>
+
+        <div class="glass-card">
+            <form id="createUserForm">
+                
+                <div class="input-row">
+                    <div class="input-group" style="flex: 2;">
+                        <label class="input-label">First Name</label>
+                        <div class="input-wrapper">
+                            <i class="fas fa-user"></i>
+                            <input type="text" id="fName" required placeholder="First Name">
+                        </div>
+                    </div>
+                    <div class="input-group" style="flex: 2;">
+                        <label class="input-label">Last Name</label>
+                        <div class="input-wrapper">
+                            <i class="fas fa-user"></i>
+                            <input type="text" id="lName" required placeholder="Last Name">
+                        </div>
+                    </div>
+                    <div class="input-group" style="flex: 1;">
+                        <label class="input-label">M.I.</label>
+                        <div class="input-wrapper">
+                            <i class="fas fa-id-card"></i>
+                            <input type="text" id="mInitial" maxlength="2" placeholder="e.g. A">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="input-row">
+                    <div class="input-group">
+                        <label class="input-label">Employee ID</label>
+                        <div class="input-wrapper">
+                            <i class="fas fa-hashtag"></i>
+                            <input type="text" id="empId" required placeholder="Employee ID Number">
+                        </div>
+                    </div>
+                    <div class="input-group">
+                        <label class="input-label">System Role</label>
+                        <div class="input-wrapper">
+                            <i class="fas fa-user-shield"></i>
+                            <select id="userRole">
+                                <option value="controller">Queue Staff</option>
+                                <option value="admin">System Admin</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="input-group">
+                    <label class="input-label">Account Email</label>
+                    <div class="input-wrapper">
+                        <i class="fas fa-envelope"></i>
+                        <input type="email" id="userEmail" required placeholder="company.email@example.com">
+                    </div>
+                </div>
+
+                <div class="input-group">
+                    <label class="input-label">Password</label>
+                    <div class="input-wrapper">
+                        <i class="fas fa-lock"></i>
+                        <input type="password" id="userPassword" required placeholder="Create account password" autocomplete="new-password">
+                    </div>
+                </div>
+
+                <button type="submit" id="btnCreate" class="btn-primary">Create Account</button>
+                <div id="statusMsg" class="status-msg"></div>
+            </form>
+            
+            <div style="text-align: center;">
+                <a href="admin_dashboard.html" class="btn-back" target="_top">
+                    <i class="fas fa-arrow-left"></i> Return to Admin Dashboard
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <div id="successModal" class="modal-overlay">
+        <div class="modal-content">
+            <h2>User Created!</h2>
+            <p>
+                Account successfully registered. The account password has been emailed to the user at <strong id="sentEmailAddress"></strong>.
+            </p>
+            
+            <button id="btnCopyClose" class="btn-primary" style="background: rgba(255,255,255,0.1); border-color: rgba(255,255,255,0.3); box-shadow: none;">
+                Close Window
+            </button>
+        </div>
+    </div>
+
+    <script type="module">
+        const appConfig = await fetch('/api/config').then(res => res.json()).catch(() => ({ localMode: true }));
+        document.title = `${appConfig.systemName || 'PSA Queuing'} - Create User`;
+
+        // Security check: Ensure the person viewing this is actually logged in as admin
+        if(localStorage.getItem('psa_role') !== 'admin') {
+            alert("Unauthorized Access. Redirecting to login.");
+            window.location.href = "login.html";
+        }
+
+        function validatePassword(password) {
+            if (password.length < 8) return "Password must be at least 8 characters long.";
+            if (!/[A-Z]/.test(password)) return "Password must contain at least one uppercase letter.";
+            if (!/[a-z]/.test(password)) return "Password must contain at least one lowercase letter.";
+            if (!/[0-9]/.test(password)) return "Password must contain at least one number.";
+            if (!/[!@#$%^&*(),.?":{}|<>]/.test(password)) return "Password must contain at least one special character.";
+            return null;
+        }
+
+        document.getElementById('createUserForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const btn = document.getElementById('btnCreate');
+            const status = document.getElementById('statusMsg');
+            
+            const fName = document.getElementById('fName').value.trim();
+            const lName = document.getElementById('lName').value.trim();
+            const mInitial = document.getElementById('mInitial').value.trim();
+            const empId = document.getElementById('empId').value.trim();
+            const role = document.getElementById('userRole').value;
+            const email = document.getElementById('userEmail').value.trim();
+            const password = document.getElementById('userPassword').value;
+
+            if(!fName || !lName || !empId || !email || !password) {
+                status.innerText = "Please fill in all required fields.";
+                return;
+            }
+
+            const passwordError = validatePassword(password);
+            if (passwordError) {
+                status.innerText = passwordError;
+                return;
+            }
+
+            btn.disabled = true;
+            btn.innerText = "Validating details...";
+            status.innerText = "";
+
+            try {
+                // Check whether the email or employee ID already exists.
+                const checkRes = await fetch('/api/check-user-exists', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email: email, employeeId: empId })
+                });
+                
+                const checkData = await checkRes.json();
+
+                if (checkData.exists) {
+                    status.innerText = `Error: An account with this ${checkData.field} already exists.`;
+                    btn.disabled = false;
+                    btn.innerText = "Create Account";
+                    return; // Stop the process here
+                }
+
+                btn.innerText = "Creating local account...";
+
+                const response = await fetch('/api/set-role', {
+                    method: 'POST', 
+                    headers: { 'Content-Type': 'application/json' }, 
+                    body: JSON.stringify({ 
+                        email: email, 
+                        role: role,
+                        firstName: fName,
+                        lastName: lName,
+                        middleInitial: mInitial,
+                        employeeId: empId,
+                        localPassword: password
+                    }) 
+                });
+                const result = await response.json();
+                if (!response.ok || !result.success) throw new Error(result.error || 'Failed to create account.');
+
+                // 4. Show Success Modal
+                document.getElementById('sentEmailAddress').innerText = email;
+                const successMessage = document.querySelector('#successModal p');
+                if (successMessage) {
+                    successMessage.innerHTML = `Account successfully registered locally for <strong id="sentEmailAddress">${email}</strong>.`;
+                }
+                document.getElementById('successModal').classList.add('active');
+
+                // Reset Form
+                document.getElementById('createUserForm').reset();
+
+            } catch (error) {
+                console.error(error);
+                status.innerText = error.message;
+            } finally {
+                btn.disabled = false;
+                btn.innerText = "Create Account";
+            }
+        });
+        
+        document.getElementById('btnCopyClose').addEventListener('click', () => {
+            document.getElementById('successModal').classList.remove('active');
+        });
+
+        if (window.self !== window.top) {
+            const resizeFrame = () => {
+                if (window.frameElement) {
+                    window.frameElement.style.height = `${Math.ceil(document.querySelector('.container').getBoundingClientRect().height)}px`;
+                }
+            };
+            new ResizeObserver(resizeFrame).observe(document.querySelector('.container'));
+            window.addEventListener('resize', resizeFrame);
+            resizeFrame();
+        }
+    </script>
+</body>
+</html>

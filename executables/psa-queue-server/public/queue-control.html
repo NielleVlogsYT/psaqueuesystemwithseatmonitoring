@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+    <title>PSA Queuing - Department Selection</title>
+    
+    <link rel="stylesheet" href="/vendor/bootstrap.min.css">
+    <link rel="stylesheet" href="/vendor/fontawesome.min.css">
+    <link rel="stylesheet" href="css/dashboard.css">
+    <link href="/vendor/fonts.css" rel="stylesheet">
+    <link rel="icon" type="image/png" href="./res/PSA.png">
+    <script src="/vendor/jquery.slim.min.js"></script>
+    <script src="/vendor/bootstrap.bundle.min.js"></script>
+    
+    <script src="/socket.io/socket.io.js"></script>
+
+    <style>
+        body { animation: fadeIn 0.6s ease-in-out forwards; font-family: 'Inter', sans-serif; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, rgba(1, 61, 129, 0.25), rgba(7, 112, 233, 0.25)), url('./res/Philippine-Statistics-Authority-PSA.png') center / cover fixed; color: #1f2a3a; }
+        
+        @keyframes fadeIn { 0% { opacity: 0; } 100% { opacity: 1; } }
+
+        @media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }
+
+        .overlay { background: rgba(123, 145, 148, 0.8); border-radius: 20px; padding: 20px; padding-left: 50px; padding-right: 50px; border-color: white; }
+
+        .select-dept-btn { transition: transform 0.2s ease, box-shadow 0.2s ease; }
+        .select-dept-btn:hover { transform: translateY(-3px); box-shadow: 0 8px 16px rgba(0, 0, 0, 0.2);}
+        .modal-content { border-radius: 24px; overflow: hidden; }
+        .modal-overlay { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(15, 23, 42, 0.75); z-index: 1050; padding: 1rem; }
+        .modal-overlay.active { display: flex; }
+        .modal-box { background: #1a2a3d; border-radius: 24px; max-width: 540px; width: 100%; box-shadow: 0 20px 60px rgba(15, 23, 42, 0.5); padding: 2.5rem 1.5rem; text-align: center; position: relative; }
+        .modal-header { border-bottom: none; padding: 1.5rem 1.5rem 0.75rem; }
+        .modal-actions { display: flex; justify-content: center; gap: 1rem; margin-top: 2rem; }
+        .modal-btn { padding: 0.75rem 2rem; border-radius: 20px; border: 1px solid transparent; font-weight: 700; cursor: pointer; transition: transform 0.1s ease, box-shadow 0.15s ease; font-size: 1rem; }
+        .modal-btn:hover { transform: translateY(-2px); box-shadow: 0 10px 20px rgba(15, 23, 42, 0.25); }
+        .btn-cancel { background: #f1f5f9; color: #1a2a3d; border-color: #f1f5f9; }
+        .btn-confirm { background: #ef4444; color: #ffffff; }
+        .modal-icon { font-size: 3rem; margin-bottom: 1.5rem; }
+        .modal-text { margin: 1rem 0 0; color: #cbd5e1; line-height: 1.6; font-size: 1rem; }
+        .modal-title { font-weight: 800; letter-spacing: 0.02em; color: #f1f5f9; font-size: 1.75rem; }
+        .modal-body { padding: 0 1.5rem 1.75rem; color: #cbd5e1; }
+        .password-status { min-height: 20px; font-size: 0.9rem; font-weight: 700; text-align: center; }
+        #alert-modal .modal-actions { justify-content: center; }
+        #alert-modal .modal-btn { min-width: 120px; }
+        .window-btn-group { display: grid; gap: 0.95rem; margin-top: 1rem; }
+        .window-choice-btn { width: 100%; min-height: 56px; border-radius: 14px; font-size: 1rem; font-weight: 700; transition: transform 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease; }
+        .window-choice-btn:hover { transform: translateY(-2px); box-shadow: 0 12px 24px rgba(26, 65, 138, 0.14); }
+        .window-choice-btn.btn-outline-warning { border-color: #f59e0b; background: #fffbeb; }
+        .sign-out-btn { border-radius: 8px; }
+    </style>
+</head> 
+<body class="bg-light">
+    <div class="container py-5 overlay">
+        <div class="d-flex align-items-center justify-content-between mb-4 border-bottom pb-3">
+            <div class="w-100 mt-4">
+                <div class="alert alert-info bg-white shadow-sm d-flex align-items-center" 
+                    style="border-left: 15px solid #17a2b8; border-radius: 30px; padding: 1rem 1.5rem;">  
+                    
+                    <div class="mr-4">
+                        <img src="res/PSA.png" alt="PSA Logo" style="height: 100px; width: auto;">
+                    </div>
+                    
+                    <div>
+                        <h4 class="alert-heading text-primary font-weight-bold mb-1npm ">
+                            <i class="fas fa-info-circle"></i> Queue Control Menu
+                        </h4>
+                        <p class="text-muted mb-0">
+                            Select a department to manage its queue tickets.
+                        </p>
+                    </div>
+                                    
+                    <div class="text-right ml-auto">
+                        <span id="staffEmail" class="d-block mb-2 text-black font-weight-bold">Loading...</span>            
+                        <div class="d-flex gap-2 justify-content-end">
+                            <button type="button" class="btn btn-info sign-out-btn" id="btnProfile">
+                                <i class="fas fa-user"></i> Profile
+                            </button>
+                            <button type="button" class="btn btn-warning sign-out-btn" id="btnAdminMode" style="display: none;">
+                                <i class="fas fa-lock"></i> Admin Mode
+                            </button>
+                            <button type="button" class="btn btn-danger sign-out-btn" id="btnLogout">
+                                <i class="fas fa-sign-out-alt"></i> Sign Out
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="row">
+            <div class="col-md-6 mb-4">
+                <div class="card h-100 shadow-sm border-0" style="border-top: 15px solid #369baf !important; border-radius: 25px;">
+                    <div class="card-body text-center p-5">
+                        <i class="fas fa-id-card fa-3x mb-3 text-info"></i>
+                        <h4 class="card-title font-weight-bold">National ID</h4>
+                        <p class="card-text text-muted mb-4">PhilSys National ID registration, updates, and related ID processing services.</p>
+                        <button class="btn btn-info btn-lg px-5 font-weight-bold select-dept-btn" data-dept="national_id" data-deptname="National ID" style="width: 100%;">Select Department</button>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="col-md-6 mb-4">
+                <div class="card h-100 shadow-sm border-0" style="border-top: 15px solid #1a418a !important; border-radius: 25px;">
+                    <div class="card-body text-center p-5">
+                        <i class="fas fa-file-signature fa-3x mb-3 text-primary"></i>
+                        <h4 class="card-title font-weight-bold">Civil Registration</h4>
+                        <p class="card-text text-muted mb-4">Birth, marriage, and death certificate issuance, amendments, and copies.</p>
+                        <button class="btn btn-primary btn-lg px-5 font-weight-bold select-dept-btn" data-dept="civil_registration" data-deptname="Civil Registration" style="width: 100%;">Select Department</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card border-info mt-4 bg-white shadow-sm " style="border-radius: 20px;">
+            <div class="card-body">
+                <h5 class="card-title text-info"><i class="fas fa-info-circle"></i> System Notice</h5>
+                <p class="card-text text-muted mb-0">This menu securely connects to the real-time server. Your active session is currently being monitored by the System Administrator. Please select your assigned department to begin calling tickets.</p>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal fade" id="windowModal" tabindex="-1" role="dialog" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <div class="modal-content">
+                <div class="modal-header bg-light">
+                    <h5 class="modal-title font-weight-bold" style="color: #1a428a;">Choose Operating Window</h5>
+                    <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                        <span aria-hidden="true">&times;</span>
+                    </button>
+                </div>
+                
+                <div class="modal-body text-center p-4">
+                    <p class="text-muted mb-2">You are assigned to:</p>
+                    <h4 id="modalDeptNameDisplay" class="font-weight-bold text-dark mb-4">Department Name</h4>
+                    
+                    <p class="font-weight-bold mb-3">Select the operating window you will use for this session.</p>
+                    
+                    <div class="window-btn-group">
+                        <button class="btn btn-outline-primary btn-lg window-choice-btn" data-window="window1">Window 1</button>
+                        <button class="btn btn-outline-primary btn-lg window-choice-btn" data-window="window2">Window 2</button>
+                        <button class="btn btn-outline-primary btn-lg window-choice-btn" data-window="window3">Window 3</button>
+                        <button class="btn btn-outline-warning btn-lg window-choice-btn text-dark font-weight-bold" data-window="priorityWindow">Priority Window</button>
+                    </div>
+                </div>
+            </div>
+        </div>  
+    </div>
+
+    <div class="modal fade" id="profileModal" tabindex="-1" role="dialog" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <div class="modal-content">
+                <div class="modal-header bg-info text-white border-0">
+                    <h5 class="modal-title font-weight-bold"><i class="fas fa-user-circle"></i> User Profile</h5>
+                    <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">
+                        <span aria-hidden="true">&times;</span>
+                    </button>
+                </div>
+                <div class="modal-body p-4 text-center">
+                    <i class="fas fa-user-tie fa-4x text-info mb-3"></i>
+                    
+                    <h4 id="profileName" class="font-weight-bold text-dark mb-0">Loading Data...</h4>
+                    
+                    <span id="profileRoleBadge" class="badge badge-primary mt-2 mb-4 px-3 py-2" style="font-size: 0.9rem;">LOADING...</span>
+                    
+                    <div class="text-left bg-light p-3 rounded">
+                        <div class="mb-2">
+                            <label class="text-muted small font-weight-bold mb-0">Employee ID</label>
+                            <p id="profileEmpId" class="font-weight-bold text-dark mb-0">Loading Data...</p>
+                        </div>
+                        <div>
+                            <label class="text-muted small font-weight-bold mb-0">Email Address</label>
+                            <p id="profileEmail" class="font-weight-bold text-dark mb-0">Loading Data...</p>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer bg-light border-0 justify-content-between">
+                    <button type="button" class="btn btn-outline-secondary font-weight-bold" data-dismiss="modal">Close</button>
+                    <button type="button" class="btn btn-warning font-weight-bold" id="btnChangePassword">
+                        <i class="fas fa-key"></i> Change Password
+                    </button>
+                </div>
+            </div>
+        </div>  
+    </div>
+
+    <div class="modal fade" id="passwordModal" tabindex="-1" role="dialog" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <div class="modal-content">
+                <div class="modal-header bg-warning text-dark border-0">
+                    <h5 class="modal-title font-weight-bold text-dark"><i class="fas fa-key"></i> Change Password</h5>
+                    <button type="button" class="close text-dark" data-dismiss="modal" aria-label="Close">
+                        <span aria-hidden="true">&times;</span>
+                    </button>
+                </div>
+                <div class="modal-body p-4">
+                    <div class="form-group">
+                        <label class="font-weight-bold text-dark" for="pwdCurrentPassword">Current Password</label>
+                        <input type="password" class="form-control" id="pwdCurrentPassword" autocomplete="current-password" placeholder="Enter current password">
+                    </div>
+                    <div class="form-group">
+                        <label class="font-weight-bold text-dark" for="pwdNewPassword">New Password</label>
+                        <input type="password" class="form-control" id="pwdNewPassword" autocomplete="new-password" placeholder="Enter new password">
+                    </div>
+                    <div class="form-group mb-2">
+                        <label class="font-weight-bold text-dark" for="pwdConfirmPassword">Confirm New Password</label>
+                        <input type="password" class="form-control" id="pwdConfirmPassword" autocomplete="new-password" placeholder="Re-enter new password">
+                    </div>
+                    <div class="small text-muted mb-3">Password must be at least 8 characters with uppercase, lowercase, number, and special character.</div>
+                    <div id="passwordUpdateStatus" class="password-status"></div>
+                </div>
+                <div class="modal-footer bg-light border-0">
+                    <button type="button" class="btn btn-outline-secondary font-weight-bold" data-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-warning font-weight-bold" id="btnSavePassword">
+                        <i class="fas fa-save"></i> Save Password
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script type="module">
+        const appConfig = await fetch('/api/config').then(res => res.json()).catch(() => ({ localMode: true }));
+        const getLocalSession = () => {
+            try {
+                return JSON.parse(localStorage.getItem('psa_local_session') || 'null');
+            } catch (err) {
+                return null;
+            }
+        };
+
+        document.title = `${appConfig.systemName || 'PSA Queuing'} - Department Selection`;
+        const auth = { get currentUser() { return getLocalSession(); } };
+        const signOut = async () => {
+            localStorage.removeItem('psa_local_session');
+        };
+        const socket = io();
+
+        let selectedDepartmentId = "";
+
+        // --- ROLE VISIBILITY LOGIC ---
+        const userRole = localStorage.getItem('psa_role');
+        const adminButtonEl = document.getElementById('btnAdminMode');
+        
+        // Hide Admin Button by default, only show if role is exactly 'admin'
+        if (userRole === 'admin') {
+            adminButtonEl.style.display = 'block';
+        }
+
+        // --- AUTHENTICATION & REGISTRATION ---
+        const user = auth.currentUser;
+        if (user) {
+            document.getElementById('staffEmail').innerText = user.email;
+            socket.emit('register_active_user', { email: user.email, location: 'Queue Control Menu' });
+        } else {
+            window.location.href = "login.html";
+        }
+
+        // --- PROFILE MODAL & MONGODB FETCH VIA API ---
+        const btnProfile = document.getElementById('btnProfile');
+        if (btnProfile) {
+            btnProfile.addEventListener('click', async () => {
+                const user = auth.currentUser;
+                if (!user) return;
+                
+                // Open the modal and set the known email immediately
+                $('#profileModal').modal('show');
+                document.getElementById('profileEmail').innerText = user.email;
+                
+                try {
+                    // Fetch data from Node.js server
+                    const response = await fetch(`/api/get-employee?email=${encodeURIComponent(user.email)}`);
+                    const data = await response.json();
+                    
+                    if (data.success && data.employee) {
+                        const emp = data.employee;
+                        
+                        // Construct the Full Name from First Name and Last Name
+                        const fName = emp.firstName ? emp.firstName.charAt(0).toUpperCase() + emp.firstName.slice(1) : "";
+                        const lName = emp.lastName ? emp.lastName.charAt(0).toUpperCase() + emp.lastName.slice(1) : "";
+                        const fullName = `${fName} ${lName}`.trim() || "Unnamed User";
+
+                        // Update Modal DOM Elements
+                        document.getElementById('profileName').innerText = fullName;
+                        document.getElementById('profileRoleBadge').innerText = (emp.role || "Controller").toUpperCase();
+                        document.getElementById('profileEmpId').innerText = emp.employeeId || "Not Assigned";
+                    } else {
+                        throw new Error("User email not found in database.");
+                    }
+                } catch (err) {
+                    console.error("Error fetching from database:", err);
+                    document.getElementById('profileName').innerText = "Data Unavailable";
+                    document.getElementById('profileRoleBadge').innerText = "ERROR";
+                    document.getElementById('profileEmpId').innerText = "Data Unavailable";
+                }
+            });
+        }
+
+        // --- CHANGE PASSWORD LOGIC ---
+        function validatePassword(password) {
+            if (password.length < 8) return "Password must be at least 8 characters long.";
+            if (!/[A-Z]/.test(password)) return "Password must contain at least one uppercase letter.";
+            if (!/[a-z]/.test(password)) return "Password must contain at least one lowercase letter.";
+            if (!/[0-9]/.test(password)) return "Password must contain at least one number.";
+            if (!/[!@#$%^&*(),.?":{}|<>]/.test(password)) return "Password must contain at least one special character.";
+            return null;
+        }
+
+        function openPasswordModal() {
+            document.getElementById('pwdCurrentPassword').value = '';
+            document.getElementById('pwdNewPassword').value = '';
+            document.getElementById('pwdConfirmPassword').value = '';
+            const status = document.getElementById('passwordUpdateStatus');
+            status.innerText = '';
+            status.style.color = '#1e293b';
+            $('#profileModal').modal('hide');
+            $('#passwordModal').modal('show');
+        }
+
+        const btnChangePassword = document.getElementById('btnChangePassword');
+        if (btnChangePassword) {
+            btnChangePassword.addEventListener('click', () => {
+                const user = auth.currentUser;
+                if (user && user.email) {
+                    openPasswordModal();
+                }
+            });
+        }
+
+        const btnSavePassword = document.getElementById('btnSavePassword');
+        if (btnSavePassword) {
+            btnSavePassword.addEventListener('click', async () => {
+                const user = auth.currentUser;
+                const currentPassword = document.getElementById('pwdCurrentPassword').value;
+                const newPassword = document.getElementById('pwdNewPassword').value;
+                const confirmPassword = document.getElementById('pwdConfirmPassword').value;
+                const status = document.getElementById('passwordUpdateStatus');
+
+                if (!user || !user.email) {
+                    status.style.color = '#dc2626';
+                    status.innerText = 'No active user session found.';
+                    return;
+                }
+                if (!currentPassword || !newPassword || !confirmPassword) {
+                    status.style.color = '#dc2626';
+                    status.innerText = 'Please fill in all password fields.';
+                    return;
+                }
+                if (newPassword !== confirmPassword) {
+                    status.style.color = '#dc2626';
+                    status.innerText = 'New password and confirmation do not match.';
+                    return;
+                }
+                const passwordError = validatePassword(newPassword);
+                if (passwordError) {
+                    status.style.color = '#dc2626';
+                    status.innerText = passwordError;
+                    return;
+                }
+
+                btnSavePassword.disabled = true;
+                status.style.color = '#1e293b';
+                status.innerText = 'Updating password...';
+
+                try {
+                    if (appConfig.localMode) {
+                        const response = await fetch('/api/local-change-password', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ email: user.email, currentPassword, newPassword })
+                        });
+                        const result = await response.json();
+                        if (!response.ok || !result.success) throw new Error(result.error || 'Failed to change password.');
+                    }
+
+                    status.style.color = '#16a34a';
+                    status.innerText = 'Password changed successfully.';
+                    setTimeout(() => $('#passwordModal').modal('hide'), 1200);
+                } catch (error) {
+                    console.error('Password change failed:', error);
+                    status.style.color = '#dc2626';
+                    status.innerText = error.message;
+                } finally {
+                    btnSavePassword.disabled = false;
+                }
+            });
+        }
+
+        // --- REDIRECT LOGIC ---
+        document.querySelectorAll('.select-dept-btn').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                selectedDepartmentId = e.target.getAttribute('data-dept');
+                const deptDisplayName = e.target.getAttribute('data-deptname');
+                const priorityBtn = document.querySelector('.window-choice-btn[data-window="priorityWindow"]');
+                const window3Btn = document.querySelector('.window-choice-btn[data-window="window3"]');
+
+                document.getElementById('modalDeptNameDisplay').innerText = deptDisplayName;
+                if (selectedDepartmentId === 'civil_registration') {
+                    priorityBtn.style.display = 'none';
+                    window3Btn.style.display = 'none';
+                } else {
+                    priorityBtn.style.display = 'block';
+                    window3Btn.style.display = 'block';
+                }
+                $('#windowModal').modal('show');
+            });
+        });
+
+        document.querySelectorAll('.window-choice-btn').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                const selectedWindow = e.target.getAttribute('data-window');
+                const deptDisplayName = document.getElementById('modalDeptNameDisplay').innerText;
+                const windowDisplayName = e.target.innerText;
+
+                $('#windowModal').modal('hide');
+
+                const targetRoutes = {
+                    national_id: {
+                        window1: 'controller/NID_W1.html',
+                        window2: 'controller/NID_W2.html',
+                        window3: 'controller/NID_W2.html?window=window3',
+                        priorityWindow: 'controller/NID_P.html'
+                    },
+                    civil_registration: {
+                        window1: 'controller/CR_REG.html?window=window1',
+                        window2: 'controller/CR_REG.html?window=window2'
+                    }
+                };
+
+                const targetFile = targetRoutes[selectedDepartmentId]?.[selectedWindow];
+                if (!targetFile) {
+                    console.error('No target route defined for department/window:', selectedDepartmentId, selectedWindow);
+                    return;
+                }
+
+                const fullLocation = `${deptDisplayName} - ${windowDisplayName}`;
+                socket.emit('update_user_location', fullLocation);
+                localStorage.setItem('psa_active_location', fullLocation);
+
+                setTimeout(() => {
+                    window.location.href = targetFile;
+                }, 300);
+            });
+        });
+
+        // --- ADMIN KICK / MULTI-LOGIN LISTENER ---
+        socket.on('force_logout_signal', (kickedEmail) => {
+            const currentUser = auth.currentUser;
+            if (currentUser && currentUser.email === kickedEmail) {
+                alert("Session Terminated: You have been logged out by an Admin or logged in from another device.");
+                signOut().then(() => { 
+                    localStorage.clear(); 
+                    window.location.href = "login.html"; 
+                });
+            }
+        });
+
+        // --- ADMIN MODE BUTTON HANDLER ---
+        if (adminButtonEl) {
+            adminButtonEl.addEventListener('click', (e) => {
+                e.preventDefault();
+                showConfirmModal('admin', () => {
+                    window.location.href = 'admin_dashboard.html';
+                });
+            });
+        }
+
+        // --- MANUAL LOGOUT ---
+        const logoutButton = document.getElementById('btnLogout');
+        if (logoutButton) {
+            logoutButton.addEventListener('click', (e) => {
+                e.preventDefault();
+                showConfirmModal('exit', async () => {
+                    const user = auth.currentUser;
+                    try {
+                        if (user) {
+                            await fetch('/api/log-user-logout', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({
+                                    email: user.email,
+                                    userId: user.uid
+                                })
+                            });
+                        }
+                    } catch (logErr) {
+                        console.error('Error logging logout:', logErr);
+                    }
+                    try {
+                        await signOut();
+                    } catch (err) {
+                        console.error('Logout failed:', err);
+                    } finally {
+                        localStorage.removeItem('psa_admin_token');
+                        localStorage.removeItem('psa_role');
+                        if (socket && socket.connected) {
+                            socket.emit('user_logout');
+                            socket.disconnect();
+                        }
+                        window.location.href = 'login.html';
+                    }
+                });
+            });
+        }
+
+        function closeConfirmModal() {
+            const overlay = document.getElementById('custom-modal');
+            if (overlay) overlay.classList.remove('active');
+        }
+
+        function closeAlertModal() {
+            const overlay = document.getElementById('alert-modal');
+            if (overlay) overlay.classList.remove('active');
+        }
+
+        function showAlertModal(type, message) {
+            let overlay = document.getElementById('alert-modal');
+            if (!overlay) {
+                overlay = document.createElement('div');
+                overlay.id = 'alert-modal';
+                overlay.className = 'modal-overlay';
+                overlay.innerHTML = `
+                    <div class="modal-box">
+                        <button class="close-btn-modal" id="close-alert-btn" style="position: absolute; top: 15px; right: 15px; background: none; border: none; font-size: 1.5rem; cursor: pointer; color: #999;">&times;</button>
+                        <i id="alert-icon" class="modal-icon"></i>
+                        <p id="alert-text" class="modal-text"></p>
+                        <div class="modal-actions">
+                            <button id="alert-ok-btn" class="modal-btn btn-confirm">OK</button>
+                        </div>
+                    </div>`;
+                document.body.appendChild(overlay);
+                document.getElementById('close-alert-btn').addEventListener('click', closeAlertModal);
+                document.getElementById('alert-ok-btn').addEventListener('click', closeAlertModal);
+            }
+
+            const iconObj = document.getElementById('alert-icon');
+            const textObj = document.getElementById('alert-text');
+            const okBtn = document.getElementById('alert-ok-btn');
+
+            const configs = {
+                success: { icon: 'fas fa-check-circle', color: '#22c55e' },
+                error: { icon: 'fas fa-exclamation-circle', color: '#ef4444' }
+            };
+
+            const cfg = configs[type];
+            iconObj.className = `${cfg.icon} modal-icon`;
+            iconObj.style.color = cfg.color;
+            textObj.innerText = message;
+            okBtn.style.background = cfg.color;
+
+            overlay.classList.add('active');
+        }
+
+        function showConfirmModal(type, onConfirm, data) {
+            let overlay = document.getElementById('custom-modal');
+            if (!overlay) {
+                overlay = document.createElement('div');
+                overlay.id = 'custom-modal';
+                overlay.className = 'modal-overlay';
+                overlay.innerHTML = `
+                    <div class="modal-box">
+                        <button class="close-btn-modal" id="close-modal-btn" style="position: absolute; top: 15px; right: 15px; background: none; border: none; font-size: 1.5rem; cursor: pointer; color: #666;">&times;</button>
+                        <i id="modal-icon" class="modal-icon"></i>
+                        <h2 id="modal-title" class="modal-title">Confirm</h2>
+                        <p id="modal-text" class="modal-text">Are you sure?</p>
+                        <div class="modal-actions">
+                            <button class="modal-btn btn-cancel" id="btn-modal-cancel">Cancel</button>
+                            <button id="modal-confirm-btn" class="modal-btn btn-confirm">Confirm</button>
+                        </div>
+                    </div>`;
+                document.body.appendChild(overlay);
+                document.getElementById('btn-modal-cancel').addEventListener('click', closeConfirmModal);
+                document.getElementById('close-modal-btn').addEventListener('click', closeConfirmModal);
+            }
+
+            const titleObj = document.getElementById('modal-title');
+            const textObj = document.getElementById('modal-text');
+            const iconObj = document.getElementById('modal-icon');
+            const confirmBtn = document.getElementById('modal-confirm-btn');
+
+            const configs = {
+                exit: { title: 'Sign Out', text: 'Are you sure you want to sign out?', icon: 'fas fa-sign-out-alt', color: 'var(--psa-red, #e74c3c)' },
+                admin: { title: 'Admin Mode', text: 'Are you sure you want to go to the admin dashboard?', icon: 'fas fa-lock', color: '#f59e0b' },
+                password: { title: 'Change Password', text: `Change the password for ${data}?`, icon: 'fas fa-key', color: '#e74c3c' }
+            };
+
+            const cfg = configs[type];
+            titleObj.innerText = cfg.title;
+            textObj.innerText = cfg.text;
+            iconObj.className = `${cfg.icon} modal-icon`;
+            iconObj.style.color = cfg.color;
+            confirmBtn.style.background = cfg.color;
+
+            confirmBtn.onclick = () => {
+                closeConfirmModal();
+                onConfirm();
+            };
+
+            overlay.classList.add('active');
+        }
+    </script>
+    <script>
+        document.addEventListener("DOMContentLoaded", () => {
+            document.body.classList.add("fade-in");
+        });
+
+        window.addEventListener("pageshow", (event) => {
+            if (event.persisted) {
+                document.body.classList.add("fade-in");
+            }
+        });
+    </script>
+</body>
+</html>

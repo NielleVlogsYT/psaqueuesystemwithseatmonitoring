@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PSA Queuing - Admin Dashboard</title>
+    <link rel="icon" type="image/png" href="./res/PSA.png">
+    <link href="/vendor/fonts.css" rel="stylesheet">
+    <link rel="stylesheet" href="/vendor/fontawesome.min.css">
+    <link href="/vendor/boxicons.min.css" rel="stylesheet" />
+    <script src="/socket.io/socket.io.js"></script>
+    <link rel="stylesheet" href="/css/admin_dashboard.css">
+    <script src="/js/admin-dashboard-theme.js"></script>
+</head>
+<body>
+    <div class="dashboard">
+        <nav class="sidebar" id="sidebar">
+            <div class="sidebar-header">
+                <div class="toggle-btn" id="toggleBtn">
+                    <i class="bx bx-menu"></i>
+                    <span class="menu-label">Menu</span>
+                </div>
+            </div>
+            <div class="sidebar-menu">
+                <div class="sidebar-icon active" data-section="home">
+                    <i class="bx bx-home"></i>
+                    <span class="nav-text">Home</span>
+                </div>
+                <div class="sidebar-icon" data-section="dashboard" id="dashboardLink">
+                    <i class="bx bx-grid-alt"></i>
+                    <span class="nav-text">Dashboard</span>
+                </div>
+                <div class="sidebar-icon" data-section="usermanagement" id="createUsersLink">
+                    <i class="bx bx-user-plus"></i>
+                    <span class="nav-text">User Management</span>
+                </div>
+                <div class="sidebar-icon" data-section="controls">
+                    <i class="bx bx-user-check"></i>
+                    <span class="nav-text">Session Control</span>
+                </div>
+                <div class="sidebar-icon" data-section="logs">
+                    <i class="bx bx-book"></i>
+                    <span class="nav-text">System Control and Logs</span>
+                </div>
+                <div class="sidebar-icon" data-section="settings">
+                    <i class="bx bx-cog"></i>
+                    <span class="nav-text">Settings</span>
+                </div>
+                <div class="sidebar-icon" data-section="about">
+                    <i class="bx bx-info-circle"></i>
+                    <span class="nav-text">About Us</span>
+                </div>
+            </div>
+        </nav>
+        <div class="main-area">
+            <div class="navbar">
+                <div class="navbar-logo-section">
+                    <img id="psaLogo" src="/res/PSA.png" alt="PSA Logo" height="60" style="cursor: pointer;">
+                    <div>
+                        <h1>Philippine Statistics Authority</h1>
+                        <h2>Admin Dashboard</h2>
+                    </div>
+                </div>
+                <div style="display: flex; gap: 15px; align-items: center;">
+                    <span id="adminEmailDisplay" style="font-size: 0.9rem; opacity: 0.8;"></span>
+                    <button id="btnLogout" class="btn-logout">Sign Out</button>
+                </div>
+            </div>
+        
+            <section id="homeSection" class="section active">
+                <div class="container">
+                    <div class="card info-card">
+                        <h2>Currently Online</h2>
+                        <ul id="activeUsersContainer" class="user-list"><li style="color: #888; font-weight: normal; ">Loading active users...</li></ul>
+                    </div>
+                    <div class="card info-card">
+                        <h2>PSA Queuing System Overview</h2>
+                        <p style="font-size: 0.95rem; color: #4b5563; margin-bottom: 16px; line-height: 1.7;">This dashboard centralizes queue management for the Philippine Statistics Authority. Monitor ticket progress, prioritize service counters, and ensure faster client flow across civil registration and national ID transactions.</p>
+                        <ul style="list-style: none; padding-left: 0; color: #334155; font-size: 0.94rem; line-height: 1.8;">
+                            <li style="margin-bottom: 10px;"><i class="fas fa-check-circle" style="color: #0d6efd; margin-right: 10px;"></i>Real-time queue insights for every service lane.</li>
+                            <li style="margin-bottom: 10px;"><i class="fas fa-check-circle" style="color: #0d6efd; margin-right: 10px;"></i>Department-specific ticket tracking for Civil Registration and National ID.</li>
+                            <li style="margin-bottom: 10px;"><i class="fas fa-check-circle" style="color: #0d6efd; margin-right: 10px;"></i>Smart controls to manage sessions, reset queues, and maintain operational flow.</li>
+                            <li><i class="fas fa-check-circle" style="color: #0d6efd; margin-right: 10px;"></i>Designed to support efficient, transparent service delivery for PSA staff and clients.</li>
+                        </ul>
+                    </div>
+                </div>
+            </section>
+
+            <section id="controlsSection" class="section">
+                <div class="container">
+                    <div class="card warning-card">
+                        <h2>Active Session Control</h2>
+                        <p style="font-size: 0.9rem; color: #666; margin-bottom: 20px;">Instantly force a user to log out.</p>
+                        <div class="input-group"><input type="email" id="kickEmail" placeholder="staff@psa.gov.ph"></div>
+                        <button id="btnKick" class="btn-action btn-kick">Kick User</button>
+                        <div id="kickStatus" class="status-msg text-success"></div>
+                    </div>
+                    <div class="card danger-card">
+                        <h2>Account Access Control</h2>
+                        <p style="font-size: 0.9rem; color: #666; margin-bottom: 20px;">Permanently ban or promote staff.</p>
+                        <div class="input-group"><input type="email" id="accessEmail" placeholder="staff@psa.gov.ph"></div>
+                        <div style="display: flex; gap: 10px;">
+                            <button id="btnBan" class="btn-action btn-ban" style="flex: 1;">Ban User</button>
+                            <button id="btnMakeAdmin" class="btn-action btn-role" style="flex: 1;">Make Admin</button>
+                        </div>
+                        <div id="accessStatus" class="status-msg"></div>
+                    </div>
+
+                </div>
+            </section>
+
+            <section id="usermanagementSection" class="section">
+                <div class="container">
+                    <div class="card info-card" style="grid-column: 1 / -1;">
+                        <div style="display: flex; gap: 10px; margin-bottom: 20px;">
+                            <button type="button" class="btn-action user-management-tab active" data-user-tab="create" style="width: auto; margin: 0; background: #134299;">Create Account</button>
+                            <button type="button" class="btn-action user-management-tab" data-user-tab="accounts" style="width: auto; margin: 0; background: #64748b;">User Accounts</button>
+                        </div>
+                        <div id="createAccountPanel">
+                            <iframe src="createusers.html" title="Create Account" style="width: 100%; height: 850px; border: 0;"></iframe>
+                        </div>
+                        <div id="userAccountsPanel" hidden>
+                            <h2>User Accounts</h2>
+                            <div style="overflow-x: auto; max-height: 400px; border-radius: 8px; border: 1px solid #e2e8f0; background: #fff;">
+                                <table style="width: 100%; border-collapse: collapse; text-align: left; font-size: 0.9rem;">
+                                    <thead>
+                                        <tr style="border-bottom: 2px solid #e2e8f0;">
+                                            <th style="padding: 12px 15px; position: sticky; top: 0; background: #134299; color: white; z-index: 10;">Email Address</th>
+                                            <th style="padding: 12px 15px; position: sticky; top: 0; background: #134299; color: white; z-index: 10;">Role</th>
+                                            <th style="padding: 12px 15px; position: sticky; top: 0; background: #134299; color: white; z-index: 10; text-align: center;">Action</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="accountsTableBody">
+                                        <tr><td colspan="3" style="padding: 20px; text-align: center; color: #888;">Loading accounts...</td></tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <div id="editAccountModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="editAccountTitle">
+                <div class="modal-box">
+                    <button class="modal-close-btn" id="btnCloseEditAccount" aria-label="Close">&times;</button>
+                    <h2 id="editAccountTitle" class="modal-title">Edit User Account</h2>
+                    <label for="editUserEmail">Email address</label>
+                    <input type="email" id="editUserEmail" required style="width: 100%; padding: 10px; margin: 8px 0 16px;">
+                    <label for="editUserPassword">New password</label>
+                    <input type="password" id="editUserPassword" autocomplete="new-password" placeholder="Leave blank to keep current password" style="width: 100%; padding: 10px; margin: 8px 0;">
+                    <div id="editAccountStatus" class="status-msg" role="status"></div>
+                    <div class="modal-actions">
+                        <button class="modal-btn btn-cancel" id="btnCancelEditAccount">Cancel</button>
+                        <button class="modal-btn btn-confirm" id="btnSaveEditAccount">Save Changes</button>
+                    </div>
+                </div>
+            </div>
+
+            <section id="logsSection" class="section">
+                <div class="container" style="max-width: 1100px;">
+                    <div class="card" style="grid-column: 1 / -1;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+                            <h2>Queue Ticket Logs</h2>
+                            <div style="display: flex; gap: 10px; align-items: center;">
+                                <select id="ticketLogDeptFilter" style="padding: 8px; border-radius: 5px; border: 1px solid #ccc; font-family: 'Inter', sans-serif;">
+                                    <option value="">All Departments</option>
+                                    <option value="national">National ID</option>
+                                    <option value="civil">Civil Registration</option>
+                                </select>
+                                <input type="date" id="ticketLogDateFilter" style="padding: 8px; border-radius: 5px; border: 1px solid #ccc; font-family: 'Inter', sans-serif;">
+                                <button id="btnDownloadLogs" class="btn-action" style="max-width: 200px; margin-bottom: 0; background: #27ae60;">
+                                    <i class="fas fa-file-download" style="margin-right: 8px;"></i>Download CSV
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <div class="logs-table-scroll" style="overflow-x: auto; overflow-y: auto; max-height: 400px; background: #fff; border-radius: 8px; border: 1px solid #e2e8f0;">
+                            <table style="width: 100%; border-collapse: collapse; text-align: left; font-size: 0.9rem;">
+                                <thead>
+                                    <tr style="background: #f8fafc; border-bottom: 2px solid #e2e8f0;">
+                                        <th style="padding: 12px 15px; position: sticky; top: 0; background: #3894f0; z-index: 10;">Timestamp</th>
+                                        <th style="padding: 12px 15px; position: sticky; top: 0; background: #3894f0; z-index: 10;">Customer Type</th>
+                                        <th style="padding: 12px 15px; position: sticky; top: 0; background: #3894f0; z-index: 10;">Department</th>
+                                        <th style="padding: 12px 15px; position: sticky; top: 0; background: #3894f0; z-index: 10;">Ticket ID</th>
+                                        <th style="padding: 12px 15px; position: sticky; top: 0; background: #3894f0; z-index: 10;">Windows</th>
+                                        <th style="padding: 12px 15px; position: sticky; top: 0; background: #3894f0; z-index: 10;">Status</th>
+                                        <th style="padding: 12px 15px; position: sticky; top: 0; background: #3894f0; z-index: 10;">Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="logsTableBody">
+                                    <tr><td colspan="7" style="padding: 20px; text-align: center; color: #888;">No logs available.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 15px; padding: 5px;">
+                            <span id="ticketLogsPageInfo" style="font-size: 0.85rem; color: #64748b; font-weight: 600;">Page 1 of 1</span>
+                            <div style="display: flex; gap: 10px;">
+                                <button id="btnPrevTicketLogs" style="background: #134299; color: white; border: none; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-weight: 600; font-size: 0.85rem; transition: 0.2s;">
+                                    <i class="fas fa-chevron-left" style="margin-right: 5px;"></i> Previous
+                                </button>
+                                <button id="btnNextTicketLogs" style="background: #134299; color: white; border: none; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-weight: 600; font-size: 0.85rem; transition: 0.2s;">
+                                    Next <i class="fas fa-chevron-right" style="margin-left: 5px;"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <hr style="margin: 30px 0; border: 0; border-top: 1px solid #eee;">
+                        <h2 style="color: #20201f;">Reset Zone:</h2>
+                        <button id="btnResetQueues" class="btn-action btn-sys" style="max-width: 300px; background: #0154f0;">Reset All Queues to 0</button>
+                        <button id="btnDailyResetQueues" class="btn-action btn-sys" style="max-width: 300px; background: #0692f6;">Reset Today Queues to 0</button>
+                        <h2 style="color: #ff3700;">Danger Zone: This deletes logs in Master History</h2>
+                        <button id="btnDeleteRange" class="btn-action" style="max-width: 220px; margin-left: 12px; background: #dc3545;">Delete Logs by Range</button>
+                    </div>
+                </div>
+            </section>
+
+            <div id="deleteRangeModal" class="modal-overlay" aria-hidden="true">
+                <div class="modal-box">
+                    <button class="modal-close-btn" id="deleteRangeClose">✕</button>
+                    <div class="modal-icon"><i class="fas fa-trash-alt"></i></div>
+                    <h2 class="modal-title">Delete Ticket Logs by Time Range</h2>
+                    <p class="modal-text">Specify the start and end date/time for log deletion. This action will permanently remove matching records from both live ticket logs and archived history.</p>
+                    <div class="input-group">
+                        <label for="deleteRangeStart">Start (inclusive)</label>
+                        <input id="deleteRangeStart" type="datetime-local" style="padding:8px; border-radius:6px; border:1px solid #ccc; width:100%;" />
+                    </div>
+                    <div class="input-group">
+                        <label for="deleteRangeEnd">End (exclusive)</label>
+                        <input id="deleteRangeEnd" type="datetime-local" style="padding:8px; border-radius:6px; border:1px solid #ccc; width:100%;" />
+                    </div>
+                    <div class="modal-actions">
+                        <button id="cancelDeleteRange" class="modal-btn btn-cancel">Cancel</button>
+                        <button id="confirmDeleteRange" class="modal-btn btn-confirm">Delete Range</button>
+                    </div>
+                </div>
+            </div>
+            
+            <section id="settingsSection" class="section">
+                <div class="container">
+                    <div class="card info-card">
+                        <h2>Settings</h2>
+                        <p style="color: #64748b; margin-bottom: 20px;">Manage your system preferences and account configurations.</p>
+                        
+                        <div class="settings-list">
+                            <div class="setting-item">
+                                <div class="setting-icon"><i class="bx bx-user"></i></div>
+                                <div class="setting-details">
+                                    <h4 style="color: #000;">Account Controls</h4>
+                                    <p>Update your profile, password, and security settings</p>
+                                </div>
+                                <div class="setting-action">
+                                    <button id="btnManageAccount" class="btn-action btn-role" style="padding: 8px 16px; margin: 0; width: auto;">Manage</button>
+                                </div>
+                            </div>
+                            
+                            <div class="setting-item">
+                                <div class="setting-icon"><i class="bx bx-slider-alt"></i></div>
+                                <div class="setting-details">
+                                    <h4>Controller Mode</h4>
+                                    <p>Switch to the queue control interface</p>
+                                </div>
+                                <div class="setting-action">
+                                    <button id="btnSwitchController" class="btn-action btn-role" style="padding: 8px 16px; margin: 0; width: auto;">Switch</button>
+                                </div>
+                            </div>
+                            
+                            <div class="setting-item">
+                                <div class="setting-icon"><i class="bx bx-moon"></i></div>
+                                <div class="setting-details">
+                                    <h4>Dark Mode</h4>
+                                    <p>Toggle between light and dark visual themes</p>
+                                </div>
+                                <div class="setting-action">
+                                    <label class="toggle-switch">
+                                        <input type="checkbox" id="darkModeToggle">
+                                        <span class="slider"></span>
+                                    </label>
+                                </div>
+                            </div>
+                            
+                            <div class="setting-item">
+                                <div class="setting-icon"><i class="bx bx-bell"></i></div>
+                                <div class="setting-details">
+                                    <h4>System Notifications</h4>
+                                    <p>Enable or disable browser alert sounds and popups</p>
+                                </div>
+                                <div class="setting-action">
+                                    <label class="toggle-switch">
+                                        <input type="checkbox" id="notificationsToggle" checked>
+                                        <span class="slider"></span>
+                                    </label>
+                                </div>
+                            </div>
+                            
+                            <div class="setting-item">
+                                <div class="setting-icon"><i class="bx bx-shield-alt-2"></i></div>
+                                <div class="setting-details">
+                                    <h4 style="color: #000;">Privacy & Security</h4>
+                                    <p>View this browser session and local network mode</p>
+                                </div>
+                                <div class="setting-action">
+                                    <button id="btnReviewPrivacy" class="btn-action btn-sys" style="padding: 8px 16px; margin: 0; width: auto;">Manage</button>
+                                </div>
+                            </div>
+                            <div class="setting-item">
+                                <div class="setting-icon"><i class="bx bx-log-out"></i></div>
+                                <div class="setting-details">
+                                    <h4>Sign Out</h4>
+                                    <p>End your current session and log out of the system</p>
+                                </div>
+                                <div class="setting-action">
+                                    <button id="btnSignOut" class="btn-action btn-sys" style="padding: 8px 16px; margin: 0; width: auto;">Sign Out</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <section id="aboutSection" class="section">
+
+            <div class="about-section-container">
+                
+                <div class="left-column">
+                    <div class="main-title-wrapper">
+                        <h1>About Us</h1>
+                        <div class="title-bar"></div>
+                    </div>
+
+                    <div class="premium-glass-card about-intro-card">
+                        <p>The Philippine Statistics Authority (PSA) is the primary statistical arm of the Philippine Government. We are committed to deliver relevant, reliable, and timely statistics and civil registration services for informed decision-making, sustainable development, and improved quality of life for all Filipinos.</p>
+                    </div>
+
+                    <div class="premium-glass-card personality-card">
+                        <h2>Corporate Personality</h2>
+                        <div class="prism-stack">
+                            <div class="prism-row"><span class="prism-letter">P</span><span class="prism-text">rofessional</span></div>
+                            <div class="prism-row"><span class="prism-letter">R</span><span class="prism-text">esponsive</span></div>
+                            <div class="prism-row"><span class="prism-letter">I</span><span class="prism-text">nnovative</span></div>
+                            <div class="prism-row"><span class="prism-letter">S</span><span class="prism-text">trategic Thinker</span></div>
+                            <div class="prism-row"><span class="prism-letter">M</span><span class="prism-text">otivated</span></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="right-workspace">
+                    
+                    <div class="center-showcase-layout">
+                        <div class="premium-glass-card clickable-action-card" data-modal-type="mission">
+                            <div class="card-header-node">
+                                <div class="icon-circle-badge"><i class="fas fa-bullseye"></i></div>
+                                <h3>Mission</h3>
+                            </div>
+                            <p>We provide statistics, civil registration, and identification services for sustainable, innovative, and inclusive development.</p>
+                        </div>
+
+                        <div class="premium-glass-card clickable-action-card quality-policy-card" data-modal-type="qualityPolicy">
+                            <div class="card-header-node">
+                                <div class="icon-circle-badge"><i class="fas fa-certificate"></i></div>
+                                <h3>Quality Policy</h3>
+                            </div>
+                            <p>Click to read PSA's full quality policy commitment for statistics, civil registration, and identification services.</p>
+                        </div>
+
+                        <div class="premium-glass-card clickable-action-card" data-modal-type="vision">
+                            <div class="card-header-node">
+                                <div class="icon-circle-badge"><i class="fas fa-eye"></i></div>
+                                <h3>Vision</h3>
+                            </div>
+                            <p>Global leader of dynamic and transformative statistics, civil registration, and identification services.</p>
+                        </div>
+
+                        <div class="premium-glass-card clickable-action-card PSAlogo-card" data-modal-type="PSAlogo">
+                            <div class="card-header-node">
+                                <div class="icon-circle-badge"><img src="/res/PSA.png" alt="PSA logo"></div>
+                                <h3>The PSA Logo and Its Meaning</h3>
+                            </div>
+                            <p>Click to view the official logo of PSA and discover the meaning behind its design, symbols, and elements.</p>
+                        </div>
+
+                    </div>
+
+                    <div class="core-values-section">
+                        <div class="section-label">Core Values</div>
+                        <div class="values-grid-layout">
+                            
+                            <div class="premium-glass-card value-accent-card clickable-action-card" data-modal-type="integrity" style="--accent-glow: #00cbc6; --accent-rgb: 0, 203, 198;">
+                                <div class="card-header-node">
+                                    <div class="icon-circle-badge"><i class="fas fa-shield-alt"></i></div>
+                                    <h3>Integrity</h3>
+                                </div>
+                                <p>We observe at all times the highest standards of ethics, conduct, and professionalism.</p>
+                            </div>
+
+                            <div class="premium-glass-card value-accent-card clickable-action-card" data-modal-type="service" style="--accent-glow: #ffc107; --accent-rgb: 255, 193, 7;">
+                                <div class="card-header-node">
+                                    <div class="icon-circle-badge"><i class="fas fa-award"></i></div>
+                                    <h3>Service Excellence</h3>
+                                </div>
+                                <p>We commit to deliver high-quality, accurate, and timely statistics and civil registration services.</p>
+                            </div>
+
+                            <div class="premium-glass-card value-accent-card clickable-action-card" data-modal-type="adaptability" style="--accent-glow: #2ecc71; --accent-rgb: 46, 204, 113;">
+                                <div class="card-header-node">
+                                    <div class="icon-circle-badge"><i class="fas fa-sync-alt"></i></div>
+                                    <h3>Adaptability</h3>
+                                </div>
+                                <p>We continuously innovate and adapt to the changing needs of our stakeholders and technology.</p>
+                            </div>
+
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+
+            </section> 
+
+            <div class="modal-blur-overlay" id="globalModalOverlay">
+                <div class="modal-glass-container">
+                    <button class="modal-close-btn" id="closeModalBtn" aria-label="Close">&times;</button>
+                    <div id="modal-payload-space">
+                    </div>
+                </div>
+            </div>
+
+            <div class="modal-overlay" id="accountModal">
+                <div class="modal-box">
+                    <button class="modal-close-btn" id="btnCancelAccountTop" aria-label="Close">&times;</button>
+                    <div class="modal-icon" style="color: #0d6efd; background: rgba(13, 110, 253, 0.1);"><i class="bx bx-user"></i></div>
+                    <h2 class="modal-title" style="color: #ffffff;">Account Controls</h2>
+                    <p class="modal-text">Update your email or change your password.</p>
+                    
+                    <div style="margin-top: 20px; text-align: left;">
+                        <div class="input-group">
+                            <label style="color: #fff;">Email Address</label>
+                            <input type="email" id="accNewEmail" placeholder="your.email@psa.gov.ph">
+                        </div>
+                        <div class="input-group" style="position: relative;">
+                            <label style="color: #fff;">Current Password <span style="color:#e74c3c">*</span></label>
+                            <input type="password" id="accCurrentPassword" placeholder="Required to save changes">
+                            <i class="fas fa-eye toggle-password" data-target="accCurrentPassword" style="position: absolute; right: 15px; top: 38px; cursor: pointer; color: #64748b;"></i>
+                        </div>
+                        <div class="input-group" style="position: relative;">
+                            <label style="color: #fff;">New Password</label>
+                            <input type="password" id="accNewPassword" placeholder="Leave blank to keep current password">
+                            <i class="fas fa-eye toggle-password" data-target="accNewPassword" style="position: absolute; right: 15px; top: 38px; cursor: pointer; color: #64748b;"></i>
+                        </div>
+                        <div class="input-group" style="position: relative;">
+                            <label style="color: #fff;">Confirm New Password</label>
+                            <input type="password" id="accConfirmNewPassword" placeholder="Confirm new password">
+                            <i class="fas fa-eye toggle-password" data-target="accConfirmNewPassword" style="position: absolute; right: 15px; top: 38px; cursor: pointer; color: #64748b;"></i>
+                        </div>
+                        <div id="accountUpdateStatus" class="status-msg" style="min-height: 20px; text-align: center;"></div>
+                    </div>
+
+                    <div class="modal-actions" style="margin-top: 15px;">
+                        <button class="modal-btn btn-cancel" id="btnCancelAccount">Cancel</button>
+                        <button class="modal-btn btn-confirm" id="btnSaveAccount">Save Changes</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="modal-overlay" id="privacyModal">
+                <div class="modal-box">
+                    <button class="modal-close-btn" id="btnCancelPrivacyTop" aria-label="Close">&times;</button>
+                    <div class="modal-icon" style="color: #27ae60; background: rgba(39, 174, 96, 0.1);"><i class="bx bx-shield-alt-2"></i></div>
+                    <h2 class="modal-title" style="color: #ffffff;">Privacy & Security</h2>
+                    <p class="modal-text" style="color: #ffffff;">This system uses local browser sessions on your LAN.</p>
+                    
+                    <div style="margin-top: 20px; text-align: left;">
+                        <div class="input-group">
+                            <label style="color: #fff;">Current IP Address</label>
+                            <input type="text" id="privIpAddress" readonly style="background: rgba(0,0,0,0.05); cursor: not-allowed; color: #64748b;">
+                        </div>
+                        <label style="display: block; margin-bottom: 12px; font-weight: 600; font-size: 0.9rem; color: #1e293b;">
+                            <i class="fas fa-devices" style="margin-right: 6px;"></i>Session Details
+                        </label>
+                        <div id="privDeviceList" style="border: 1px solid #e2e8f0; border-radius: 8px; max-height: 400px; overflow-y: auto; margin-bottom: 15px; background: rgba(255,255,255,0.3); padding: 8px;">
+                            </div>
+                        <div id="privacyStatus" class="status-msg" style="min-height: 20px; text-align: center; font-size: 0.9rem;"></div>
+                    </div>
+
+                    <div class="modal-actions" style="margin-top: 20px;">
+                        <button class="modal-btn btn-cancel" id="btnCancelPrivacy">Close</button>
+                    </div>
+                </div>
+            </div>
+
+            <script src="/js/admin-dashboard-about.js"></script>
+
+    </div>
+
+    <script type="module" src="/js/admin-dashboard.js"></script>
+</body>
+</html>
