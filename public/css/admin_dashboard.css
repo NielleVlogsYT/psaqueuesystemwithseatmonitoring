@@ -279,7 +279,7 @@ td .badge { vertical-align: middle; }
 .badge-gold { background: var(--psa-gold-soft); box-shadow: none; color: var(--psa-gold-dark); }
 .badge-red { background: var(--psa-red-soft); box-shadow: none; color: var(--danger-text); }
 
-.btn-delete-account, .delete-btn, .kiosk-media-delete, .btn-edit-account {
+.btn-delete-account, .delete-btn, .kiosk-media-delete, .btn-edit-account, .announcement-list button {
     min-height: 36px;
     padding: 0 12px;
     border: 1px solid transparent;
@@ -289,9 +289,9 @@ td .badge { vertical-align: middle; }
     font-weight: 600;
 }
 .btn-delete-account, .delete-btn { margin-left: -12px; }
-.btn-edit-account { color: var(--link); }
-.btn-delete-account:hover, .delete-btn:hover, .kiosk-media-delete:hover { border-color: currentColor; background: var(--psa-red-soft); }
-.btn-edit-account:hover { border-color: currentColor; background: var(--psa-blue-soft); }
+.btn-edit-account, .announcement-list .announcement-move { color: var(--link); }
+.btn-delete-account:hover, .delete-btn:hover, .kiosk-media-delete:hover, .announcement-list button:hover:not(:disabled) { border-color: currentColor; background: var(--psa-red-soft); }
+.btn-edit-account:hover, .announcement-list .announcement-move:hover:not(:disabled) { border-color: currentColor; background: var(--psa-blue-soft); }
 
 .pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; }
 #ticketLogsPageInfo { color: var(--text-secondary); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
@@ -398,6 +398,10 @@ input:focus-visible + .slider { outline: 3px solid var(--link); outline-offset: 
 .kiosk-media-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 14px; }
 .kiosk-media-item { min-width: 0; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .kiosk-media-preview { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 6px; background: #0f1a2d; object-fit: cover; }
+.announcement-list { display: grid; gap: 10px; margin: 16px 0; padding: 0; list-style: none; }
+.announcement-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.announcement-list input { flex: 1 1 260px; min-width: 0; min-height: 40px; padding: 0 12px; border: 1px solid var(--control-border); border-radius: var(--radius-sm); background: var(--surface); color: inherit; font: inherit; }
+.announcement-list button:disabled { opacity: 0.4; cursor: not-allowed; }
 .kiosk-media-item p { overflow: hidden; margin: 8px 0; text-overflow: ellipsis; white-space: nowrap; }
 
 /* About */

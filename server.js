@@ -44,6 +44,16 @@ const PH_SG_TIME_ZONE = 'Asia/Manila';
 const KIOSK_MEDIA_MANIFEST = process.env.KIOSK_MEDIA_MANIFEST || path.join(__dirname, 'data', 'kiosk-media.json');
 const KIOSK_MEDIA_DIRECTORY = process.env.KIOSK_MEDIA_DIRECTORY || path.join(__dirname, 'public', 'uploads', 'kiosk-media');
 const KIOSK_MEDIA_LIMIT = 50;
+const ANNOUNCEMENTS_FILE = process.env.ANNOUNCEMENTS_FILE || path.join(__dirname, 'data', 'announcements.json');
+const ANNOUNCEMENT_LINE_LIMIT = 20;
+const ANNOUNCEMENT_LENGTH_LIMIT = 200;
+const DEFAULT_ANNOUNCEMENTS = [
+    'Welcome to Philippine Statistics Authority Provincial Statistical Office - Bulacan',
+    'Website : https://rsso03.psa.gov.ph/bulacan',
+    'Appointment Website : https://appointment.psa.gov.ph/',
+    'Telephone Number : (044)662-3024',
+    'Email : bulacan@psa.gov.ph'
+];
 const KIOSK_MEDIA_TYPES = {
     'image/jpeg': { extension: '.jpg', valid: (file) => file.length >= 3 && file[0] === 0xff && file[1] === 0xd8 && file[2] === 0xff },
     'image/png': { extension: '.png', valid: (file) => file.length >= 8 && file.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')) },
@@ -159,23 +169,26 @@ function getLocalSessionEmail(req) {
     return session.email;
 }
 
-function readKioskMedia() {
+function readJsonList(filePath, fallback) {
     try {
-        const media = JSON.parse(fs.readFileSync(KIOSK_MEDIA_MANIFEST, 'utf8'));
-        if (!Array.isArray(media)) throw new Error('Kiosk media manifest must contain an array');
-        return media;
+        const list = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+        if (!Array.isArray(list)) throw new Error(`${path.basename(filePath)} must contain an array`);
+        return list;
     } catch (error) {
-        if (error.code === 'ENOENT') return [];
+        if (error.code === 'ENOENT') return fallback;
         throw error;
     }
 }
 
-function writeKioskMedia(media) {
-    fs.mkdirSync(path.dirname(KIOSK_MEDIA_MANIFEST), { recursive: true });
-    const temporaryPath = `${KIOSK_MEDIA_MANIFEST}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-    fs.writeFileSync(temporaryPath, JSON.stringify(media, null, 2), 'utf8');
-    fs.renameSync(temporaryPath, KIOSK_MEDIA_MANIFEST);
+function writeJsonList(filePath, list) {
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    const temporaryPath = `${filePath}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+    fs.writeFileSync(temporaryPath, JSON.stringify(list, null, 2), 'utf8');
+    fs.renameSync(temporaryPath, filePath);
 }
+
+const readKioskMedia = () => readJsonList(KIOSK_MEDIA_MANIFEST, []);
+const writeKioskMedia = (media) => writeJsonList(KIOSK_MEDIA_MANIFEST, media);
 
 function formatKioskMedia(media) {
     return media.map((item) => {
@@ -590,6 +603,36 @@ app.delete('/api/kiosk-media/:id', requireLocalAdmin, (req, res) => {
     } catch (error) {
         console.error('Failed to delete kiosk media:', error);
         res.status(500).json({ success: false, error: 'Failed to delete kiosk media' });
+    }
+});
+
+app.get('/api/announcements', (req, res) => {
+    try {
+        res.setHeader('Cache-Control', 'no-store');
+        res.json({ success: true, lines: readJsonList(ANNOUNCEMENTS_FILE, DEFAULT_ANNOUNCEMENTS) });
+    } catch (error) {
+        console.error('Failed to read announcements:', error);
+        res.status(500).json({ success: false, error: 'Failed to load announcements' });
+    }
+});
+
+app.put('/api/announcements', requireLocalAdmin, (req, res) => {
+    const submitted = req.body?.lines;
+    if (!Array.isArray(submitted) || !submitted.every((line) => typeof line === 'string')) {
+        return res.status(400).json({ success: false, error: 'Announcements must be a list of text lines' });
+    }
+    const lines = submitted.map((line) => line.replace(/\s+/g, ' ').trim()).filter(Boolean);
+    if (lines.length > ANNOUNCEMENT_LINE_LIMIT || lines.some((line) => line.length > ANNOUNCEMENT_LENGTH_LIMIT)) {
+        return res.status(400).json({ success: false, error: `Use up to ${ANNOUNCEMENT_LINE_LIMIT} lines of ${ANNOUNCEMENT_LENGTH_LIMIT} characters each` });
+    }
+
+    try {
+        writeJsonList(ANNOUNCEMENTS_FILE, lines);
+        io.emit('announcements_updated');
+        res.json({ success: true, lines });
+    } catch (error) {
+        console.error('Failed to save announcements:', error);
+        res.status(500).json({ success: false, error: 'Failed to save announcements' });
     }
 });
 

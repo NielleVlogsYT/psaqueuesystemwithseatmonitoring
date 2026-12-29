@@ -197,7 +197,8 @@ function showConfirmModal(type, onConfirm, email) {
         resetDailyQueues: { title: 'Resetting Today\'s Queues to 0', text: 'Are you sure you want to reset today\'s queues to 0? Today\'s ticket logs are permanently deleted.', icon: 'fas fa-calendar-day', danger: true },
         banUser: { title: 'Banning a User', text: 'Are you sure you want to ban this user?', icon: 'fas fa-user-slash', danger: true },
         makeAdmin: { title: 'Changing User Role to Admin', text: 'Are you sure you want to change this user role to admin?', icon: 'fas fa-user-shield' },
-        deleteUser: { title: 'Delete User', text: 'Are you sure you want to delete this user?', icon: 'fas fa-user-times', danger: true }
+        deleteUser: { title: 'Delete User', text: 'Are you sure you want to delete this user?', icon: 'fas fa-user-times', danger: true },
+        removeAnnouncement: { title: 'Remove Announcement', text: 'Remove this line from the list? The TV changes when you press Save to TV.', icon: 'fas fa-trash', danger: true }
     };
 
     const cfg = configs[type] || configs.exit;
@@ -358,6 +359,87 @@ document.getElementById('uploadKioskMedia').addEventListener('click', async () =
 refreshKioskMedia().catch((error) => {
     kioskMediaStatus.textContent = error.message;
     console.error('Failed to load kiosk media list:', error);
+});
+
+const announcementList = document.getElementById('announcementList');
+const announcementStatus = document.getElementById('announcementStatus');
+const addAnnouncement = document.getElementById('addAnnouncement');
+const saveAnnouncements = document.getElementById('saveAnnouncements');
+
+const getAnnouncementLines = () => Array.from(announcementList.querySelectorAll('input'), (input) => input.value);
+
+function renderAnnouncements(lines) {
+    announcementList.innerHTML = lines.map((line, index) => `
+        <li>
+            <input type="text" maxlength="200" value="${escapeHtml(line)}" aria-label="Announcement ${index + 1}">
+            <button type="button" class="announcement-move" data-move="-1" aria-label="Move announcement ${index + 1} up" ${index === 0 ? 'disabled' : ''}>&uarr;</button>
+            <button type="button" class="announcement-move" data-move="1" aria-label="Move announcement ${index + 1} down" ${index === lines.length - 1 ? 'disabled' : ''}>&darr;</button>
+            <button type="button" class="announcement-remove" aria-label="Remove announcement ${index + 1}">Remove</button>
+        </li>`).join('');
+    addAnnouncement.disabled = lines.length >= 20;
+    saveAnnouncements.disabled = false;
+}
+
+function changeAnnouncements(lines, focusIndex) {
+    renderAnnouncements(lines);
+    announcementStatus.textContent = 'Not on the TV yet. Press Save to TV.';
+    (announcementList.querySelectorAll('input')[focusIndex] || addAnnouncement).focus();
+}
+
+announcementList.addEventListener('input', () => {
+    announcementStatus.textContent = 'Not on the TV yet. Press Save to TV.';
+});
+
+announcementList.addEventListener('click', (event) => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    const lines = getAnnouncementLines();
+    const index = Array.from(announcementList.children).indexOf(button.closest('li'));
+    if (button.dataset.move) {
+        const target = index + Number(button.dataset.move);
+        [lines[index], lines[target]] = [lines[target], lines[index]];
+        changeAnnouncements(lines, target);
+        return;
+    }
+    showConfirmModal('removeAnnouncement', () => {
+        lines.splice(index, 1);
+        changeAnnouncements(lines, Math.min(index, lines.length - 1));
+    });
+});
+
+addAnnouncement.addEventListener('click', () => {
+    const lines = getAnnouncementLines();
+    changeAnnouncements([...lines, ''], lines.length);
+});
+
+saveAnnouncements.addEventListener('click', async () => {
+    saveAnnouncements.disabled = true;
+    try {
+        const response = await fetch('/api/announcements', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ lines: getAnnouncementLines() })
+        });
+        const data = await response.json();
+        if (!response.ok || !data.success) throw new Error(data.error || 'Unable to save announcements');
+        renderAnnouncements(data.lines);
+        announcementStatus.textContent = 'Saved. Open TV displays update right away.';
+    } catch (error) {
+        announcementStatus.textContent = `Not saved: ${error.message}`;
+        console.error('Failed to save announcements:', error);
+    } finally {
+        saveAnnouncements.disabled = false;
+    }
+});
+
+// Add and Save stay disabled until the list loads, so a failed load cannot overwrite the saved lines.
+fetch('/api/announcements', { cache: 'no-store' }).then(async (response) => {
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Unable to load announcements');
+    renderAnnouncements(data.lines);
+}).catch((error) => {
+    announcementStatus.textContent = error.message;
+    console.error('Failed to load announcements:', error);
 });
 
 const getRoleBadge = (role) => {

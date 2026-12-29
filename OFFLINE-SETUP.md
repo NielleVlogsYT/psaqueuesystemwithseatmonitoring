@@ -39,13 +39,17 @@ Keep the host PC running. Connect controllers, tablets, kiosks, and displays to 
 
 Sign in as an administrator, open **Settings → Kiosk Idle Display**, and upload one or more JPEG, PNG, GIF, WebP, MP4, or WebM files (up to 100 MB each). After five minutes without touch or keyboard activity, the kiosk shows idle media; tap anywhere to return to ticketing. Images rotate every 8 seconds; videos play through, then advance. Open kiosks pick up uploads and removals automatically. Media is stored locally in `public/uploads/kiosk-media` with its list in `data/kiosk-media.json`; include both in backups.
 
+## TV footer announcements
+
+Sign in as an administrator and open **Settings → TV Footer Announcements** to edit, add, remove, or reorder the lines that scroll along the bottom of the TV display (up to 20 lines of 200 characters each). Press **Save to TV**; open displays update right away. The lines are stored in `data/announcements.json`.
+
 ## Voice announcements
 
 Enable audio on the queue display. Announcements use only installed local speech voices. The display PC needs an offline Windows speech voice; install the desired language voice before disconnecting from the internet. If no local voice exists, the display reports that condition and continues showing tickets visually.
 
 ## Backups and moving to another PC
 
-Back up the MySQL database with `mysqldump -u root -p psa_queuing > psa_queuing_backup.sql`, and restore it with `mysql -u root -p psa_queuing < psa_queuing_backup.sql`. (When running with `PSA_DB_DRIVER=json`, stop the server and copy `data/psa-queuing-local.json` instead.) Back up `data/kiosk-media.json` and `public/uploads/kiosk-media` as well. A damaged database now stops startup instead of silently replacing saved data.
+Back up the MySQL database with `mysqldump -u root -p psa_queuing > psa_queuing_backup.sql`, and restore it with `mysql -u root -p psa_queuing < psa_queuing_backup.sql`. (When running with `PSA_DB_DRIVER=json`, stop the server and copy `data/psa-queuing-local.json` instead.) Back up `data/kiosk-media.json`, `data/announcements.json` and `public/uploads/kiosk-media` as well. A damaged database now stops startup instead of silently replacing saved data.
 
 To move the system offline, copy the entire project folder, including `node_modules`, `public/vendor`, and your `data` folder. The destination PC must already have Node.js installed, or you must bring a Node.js offline installer. Do not run `npm install` on a disconnected PC; the copied dependencies are already included in this workspace.
 

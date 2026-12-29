@@ -178,6 +178,7 @@ async function runOfflineScenario(databaseEnv) {
             env: { ...process.env, PORT: '0', HOST: '127.0.0.1', LOCAL_DB_PATH: database,
                 KIOSK_MEDIA_MANIFEST: path.join(temporary, 'kiosk-media.json'),
                 KIOSK_MEDIA_DIRECTORY: path.join(temporary, 'kiosk-media-files'),
+                ANNOUNCEMENTS_FILE: path.join(temporary, 'announcements.json'),
                 LOCAL_MODE: '0', PSA_LOCAL_MODE: '0',
                 LOCAL_ADMIN_EMAIL: 'offline@test.local', LOCAL_ADMIN_PASSWORD: 'OfflineTest123!', ...databaseEnv },
             stdio: ['ignore', 'pipe', 'pipe']
@@ -209,11 +210,17 @@ async function runOfflineScenario(databaseEnv) {
         await event('connect', () => client.connect(), undefined, client);
         return client;
     }
+    async function saveAnnouncements(body, cookie = '') {
+        return fetch(base + '/api/announcements', { method: 'PUT', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify(body) });
+    }
+    async function getAnnouncements() {
+        return (await (await fetch(base + '/api/announcements')).json()).lines;
+    }
     async function checkAccessControl(adminCookie, staffCookie) {
         const get = (url, cookie = '', method = 'GET') => fetch(base + url, { method, headers: { Cookie: cookie } });
         const adminOnly = [
             ['/api/set-role', 'POST'], ['/api/ban-user', 'POST'], ['/api/check-user-exists', 'POST'],
-            ['/api/system-logs/delete_range', 'POST'], ['/api/delete-user/nobody@test.local', 'DELETE'],
+            ['/api/system-logs/delete_range', 'POST'], ['/api/announcements', 'PUT'], ['/api/delete-user/nobody@test.local', 'DELETE'],
             ['/api/system-logs/ticket_logs/000000000000000000000000', 'DELETE'], ['/api/system-logs/roles', 'GET'],
             ['/api/system-logs/ticket_logs', 'GET'], ['/api/ticket-logs-range?start=2020-01-01&end=2020-01-02', 'GET']
         ];
@@ -372,6 +379,17 @@ async function runOfflineScenario(databaseEnv) {
         assert.equal(summary.monthlyCivil[currentPhMonth], 0);
         const logs = await (await fetch(base + '/api/system-logs/ticket_logs', adminHeaders)).json();
         assert.match(JSON.stringify(logs), /COMPLETED/);
+        const defaultLines = await getAnnouncements();
+        assert.equal(defaultLines.length, 5);
+        assert.match(defaultLines[0], /^Welcome to Philippine Statistics Authority/);
+        for (const body of [{}, { lines: 'text' }, { lines: [5] }, { lines: ['x'.repeat(201)] }, { lines: Array(21).fill('x') }]) {
+            assert.equal((await saveAnnouncements(body, newAdminCookie)).status, 400);
+        }
+        assert.deepEqual(await getAnnouncements(), defaultLines, 'refused saves change nothing');
+        const savedLines = ['Closed on <b>January 1</b>', 'x'.repeat(200)];
+        const announcementSave = await saveAnnouncements({ lines: ['  Closed  on\n<b>January 1</b> ', '   ', savedLines[1]] }, newAdminCookie);
+        assert.equal(announcementSave.status, 200);
+        assert.deepEqual((await announcementSave.json()).lines, savedLines);
         const phToday = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
         const rangedLogs = await (await fetch(`${base}/api/system-logs/ticket_logs?startDate=${phToday}&endDate=${phToday}`, adminHeaders)).json();
         assert.equal(rangedLogs.success, true);
@@ -397,7 +415,12 @@ async function runOfflineScenario(databaseEnv) {
         assert.deepEqual((await (await fetch(base + '/api/kiosk-media')).json()).media, []);
         assert.equal(fs.existsSync(path.join(temporary, 'kiosk-media-files', `${uploadedMedia.id}.png`)), false);
         assert.equal((await (await post('/api/local-login', { email: 'staff@test.local', password: 'StaffTest123!' })).json()).success, true);
+        assert.deepEqual(await getAnnouncements(), savedLines, 'announcements survive a restart');
         socket = await connect(restartedAdminCookie);
+        await event('announcements_updated', () => saveAnnouncements({ lines: [] }, restartedAdminCookie));
+        assert.deepEqual(await getAnnouncements(), [], 'an emptied list does not bring back the defaults');
+        fs.writeFileSync(path.join(temporary, 'announcements.json'), 'damaged');
+        assert.equal((await fetch(base + '/api/announcements')).status, 500);
         const next = await event('ticket_assigned', () => socket.emit('issue_ticket', { dept: 'national' }));
         assert.notEqual(next.label, first.label);
         const restartedSummary = await (await fetch(base + '/api/admin-dashboard-summary')).json();

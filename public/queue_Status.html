@@ -606,13 +606,7 @@
 
     <div class="ticker-strip">
         <div class="ticker-strip">
-            <div class="ticker-wrap">
-                <div class="ticker-item"><i class="fas fa-info-circle"></i> Welcome to Philippine Statistics Authority Provincial Statistical Office - Bulacan </div>
-                <div class="ticker-item"><i class="fas fa-info-circle"></i> Website : https://rsso03.psa.gov.ph/bulacan </div>
-                <div class="ticker-item"><i class="fas fa-info-circle"></i> Appointment Website : https://appointment.psa.gov.ph/</div>
-                <div class="ticker-item"><i class="fas fa-info-circle"></i> Telephone Number : (044)662-3024</div>
-                <div class="ticker-item"><i class="fas fa-info-circle"></i> Email : bulacan@psa.gov.ph</div>
-            </div>
+            <div class="ticker-wrap" id="announcements"></div>
         </div>
     </div>
 
@@ -1062,7 +1056,43 @@
             announceTicket(data.ticketNumber, data.windowName || 'Designated Window');
         }
     });
-    socket.on('connect', () => socket.emit('request_queue_update'));
+    const TICKER_PIXELS_PER_SECOND = 92;
+    let shownAnnouncements = '';
+
+    // The strip is wider with more text or a wider screen; the time follows so the pace stays readable.
+    function setTickerSpeed() {
+        const ticker = document.getElementById('announcements');
+        ticker.style.animationDuration = `${ticker.offsetWidth / TICKER_PIXELS_PER_SECOND}s`;
+    }
+
+    async function loadAnnouncements() {
+        try {
+            const response = await fetch('/api/announcements', { cache: 'no-store' });
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.error);
+            // An unchanged list is left alone so a reconnect does not restart the scroll.
+            if (JSON.stringify(data.lines) === shownAnnouncements) return;
+            shownAnnouncements = JSON.stringify(data.lines);
+            const ticker = document.getElementById('announcements');
+            ticker.replaceChildren(...data.lines.map((line) => {
+                const item = document.createElement('div');
+                item.className = 'ticker-item';
+                item.innerHTML = '<i class="fas fa-info-circle"></i> ';
+                item.append(line);
+                return item;
+            }));
+            setTickerSpeed();
+        } catch (error) {
+            console.error('Unable to load announcements:', error);
+        }
+    }
+
+    window.addEventListener('resize', setTickerSpeed);
+    socket.on('announcements_updated', loadAnnouncements);
+    socket.on('connect', () => {
+        socket.emit('request_queue_update');
+        loadAnnouncements();
+    });
 
     updateTime();
 </script>
