@@ -2,7 +2,7 @@
 
 Double-click **start_psa_queuing_local.bat** in the project folder. It starts the local server, opens the login page, and displays the addresses for the kiosk, queue display, and other computers. `start_app.bat` opens the same launcher.
 
-No internet connection, cloud account, or email service is required. Browser libraries, icons, charts, and fonts are included in `public/vendor`. Accounts, passwords, queues, and reports are stored on this PC. This distribution always runs in local mode, including when older cloud environment variables are present.
+Ticketing needs no internet connection, cloud account, or email service. Only the optional [online ticket page](#online-ticket-page-optional) uses the internet. Browser libraries, icons, charts, and fonts are included in `public/vendor`. Accounts, passwords, queues, and reports are stored on this PC. This distribution always runs in local mode, including when older cloud environment variables are present.
 
 ## MySQL database
 
@@ -42,6 +42,30 @@ Sign in as an administrator, open **Settings → Kiosk Idle Display**, and uploa
 ## TV footer announcements
 
 Sign in as an administrator and open **Settings → TV Footer Announcements** to edit, add, remove, or reorder the lines that scroll along the bottom of the TV display (up to 20 lines of 200 characters each). Press **Save to TV**; open displays update right away. The lines are stored in `data/announcements.json`.
+
+## Online ticket page (optional)
+
+Customers can scan a QR code on the kiosk and follow their number from any phone with internet. The page runs from the `online-status` folder on an internet host. This PC sends it updates; phones never connect to this PC. It is **off by default**: without these settings the kiosk shows no QR code and nothing is sent.
+
+Add these to `.env` and restart the server:
+
+| Variable | Meaning |
+| --- | --- |
+| `STATUS_PAGE_URL` | Address of the online page. Must start with `https://` (`http://localhost` also works, for testing). |
+| `STATUS_PAGE_KEY` | Long random secret. The online host needs the same value in its own `STATUS_PAGE_KEY`. |
+| `SEAT_KEY` | Long random secret for whatever sends the free-seat number. Without it, seat numbers are refused. |
+
+Make each secret with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`.
+
+**What leaves the office:** ticket numbers, a random code for each ticket, window names, people-ahead counts, the free-seat number, and return times. No names, emails, or photos. If the internet is down, ticketing continues and the page tells customers it is not updating.
+
+The host runs `node server.js` inside `online-status` (Node.js 20 or newer, nothing to install). It must be one process that stays running, because it keeps the latest update in memory only.
+
+Until the seat camera exists, the kiosk and page show "Seat information unavailable". To test with a number, send one from PowerShell; it expires after 60 seconds:
+
+```powershell
+Invoke-RestMethod http://localhost:3000/api/seat-count -Method Post -ContentType application/json -Headers @{ 'X-Seat-Key' = 'your SEAT_KEY' } -Body '{"free":5}'
+```
 
 ## Voice announcements
 

@@ -6,6 +6,7 @@ const os = require('node:os');
 const vm = require('node:vm');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
+const { createStatusServer } = require('../online-status/server');
 // The bundled browser client cannot send headers, so the login cookie is added here.
 let socketCookie = '';
 const NativeWebSocket = globalThis.WebSocket;
@@ -141,6 +142,39 @@ test('kiosk ignores a cancelled video but moves on when autoplay is blocked', as
     }
 });
 
+test('kiosk shows seats and keeps the QR code up longer', () => {
+    const listeners = {};
+    const timers = [];
+    const elements = { seatStatus: {}, resultContent: {} };
+    const context = {
+        io: () => ({ on: (name, listener) => { listeners[name] = listener; } }),
+        document: {
+            getElementById: id => elements[id] || { style: {}, querySelector: () => ({ focus() {} }) },
+            querySelectorAll: () => [], addEventListener() {}
+        },
+        setTimeout: (callback, delay) => timers.push(delay),
+        clearTimeout() {}, console
+    };
+    vm.runInNewContext(fs.readFileSync(path.join(root, 'public/js/kiosk.js'), 'utf8'), context);
+    const ticket = { label: 'NID-R-025', dept: 'national', aheadText: 'About 6 people ahead' };
+
+    listeners.seat_status({ text: 'At least 5 free seats' });
+    assert.equal(elements.seatStatus.textContent, 'At least 5 free seats');
+    listeners.ticket_assigned({ ...ticket, statusUrl: 'https://status.example/t/0', qrSvg: '<svg id="qr"></svg>' });
+    for (const text of ['<svg id="qr"></svg>', 'About 6 people ahead', 'At least 5 free seats', 'Resetting in 30 seconds']) {
+        assert.ok(elements.resultContent.innerHTML.includes(text), text);
+    }
+    assert.deepEqual(timers, [30000]);
+
+    listeners.ticket_assigned(ticket);
+    assert.doesNotMatch(elements.resultContent.innerHTML, /<svg|Scan/);
+    assert.match(elements.resultContent.innerHTML, /Resetting in 5 seconds/);
+    assert.deepEqual(timers, [30000, 5000]);
+
+    listeners.disconnect();
+    assert.equal(elements.seatStatus.textContent, 'Seat information unavailable');
+});
+
 test('local assets, accounts, queue operations and restart work without external connections', { timeout: 40000 }, async () => {
     await runOfflineScenario({ PSA_DB_DRIVER: 'json' });
 });
@@ -171,7 +205,7 @@ async function runOfflineScenario(databaseEnv) {
     fs.writeFileSync(shortRequeue, 'const wait = setTimeout; globalThis.setTimeout = (run, ms, ...args) => wait(run, ms === 600000 ? 1000 : ms, ...args);');
     let child, socket, kiosk, base;
     let output = '';
-    async function start() {
+    async function start(extraEnv = {}) {
         output = '';
         child = spawn(process.execPath, ['--require', path.join(__dirname, 'offline-network-guard.cjs'), '--require', shortRequeue, 'server.js'], {
             cwd: root, windowsHide: true,
@@ -180,7 +214,9 @@ async function runOfflineScenario(databaseEnv) {
                 KIOSK_MEDIA_DIRECTORY: path.join(temporary, 'kiosk-media-files'),
                 ANNOUNCEMENTS_FILE: path.join(temporary, 'announcements.json'),
                 LOCAL_MODE: '0', PSA_LOCAL_MODE: '0',
-                LOCAL_ADMIN_EMAIL: 'offline@test.local', LOCAL_ADMIN_PASSWORD: 'OfflineTest123!', ...databaseEnv },
+                LOCAL_ADMIN_EMAIL: 'offline@test.local', LOCAL_ADMIN_PASSWORD: 'OfflineTest123!',
+                // Blank values also win over a real .env file, so tests never send anything online.
+                SEAT_KEY: 'seat-test-key', STATUS_PAGE_URL: '', STATUS_PAGE_KEY: '', ...databaseEnv, ...extraEnv },
             stdio: ['ignore', 'pipe', 'pipe']
         });
         child.stdout.on('data', chunk => { output += chunk; });
@@ -267,6 +303,43 @@ async function runOfflineScenario(databaseEnv) {
         const rangeEnd = new Date(Date.now() + 86400000).toISOString();
         assert.equal((await post('/api/system-logs/delete_range', { start: rangeStart, end: rangeEnd }, adminCookie)).status, 200);
     }
+    async function checkSeatCount() {
+        const sendSeats = (free, key) => fetch(base + '/api/seat-count', { method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...(key && { 'X-Seat-Key': key }) }, body: JSON.stringify({ free }) });
+        assert.equal((await sendSeats(4)).status, 401);
+        assert.equal((await sendSeats(4, 'wrong')).status, 401);
+        for (const free of [-1, 1.5, '5', 501, null]) assert.equal((await sendSeats(free, 'seat-test-key')).status, 400, String(free));
+        const seen = await event('seat_status', async () => assert.equal((await sendSeats(4, 'seat-test-key')).status, 204), undefined, kiosk);
+        assert.deepEqual(seen, { text: 'At least 4 free seats' });
+        const late = io(base, { transports: ['websocket'], autoConnect: false, forceNew: true });
+        try {
+            assert.deepEqual(await event('seat_status', () => late.connect(), undefined, late), seen, 'a new screen gets the current seats');
+        } finally { late.disconnect(); }
+    }
+    async function checkOnlineStatus() {
+        const online = createStatusServer('status-test-key').listen(0, '127.0.0.1');
+        await once(online, 'listening');
+        try {
+            const statusBase = `http://127.0.0.1:${online.address().port}`;
+            await stop();
+            await start({ STATUS_PAGE_URL: statusBase, STATUS_PAGE_KEY: 'status-test-key' });
+            kiosk = await connect('');
+            const ticket = await event('ticket_assigned', () => kiosk.emit('issue_ticket', { dept: 'national' }), undefined, kiosk);
+            assert.match(ticket.statusUrl, /\/t\/[0-9a-f]{16}$/);
+            assert.ok(ticket.statusUrl.startsWith(statusBase));
+            assert.match(ticket.qrSvg, /^<svg/);
+            const statusUrl = ticket.statusUrl.replace('/t/', '/api/status/');
+            let shown;
+            for (let attempt = 0; attempt < 70 && shown?.label !== ticket.label; attempt++) {
+                await new Promise(resolve => setTimeout(resolve, 100));
+                shown = await (await fetch(statusUrl)).json();
+            }
+            assert.equal(shown.label, ticket.label);
+        } finally {
+            online.closeAllConnections();
+            online.close();
+        }
+    }
     async function event(name, action, accept = () => true, client = socket) {
         const pending = new Promise((resolve, reject) => {
             const timeout = setTimeout(() => reject(new Error(`Missing ${name}`)), 4000);
@@ -349,12 +422,15 @@ async function runOfflineScenario(databaseEnv) {
         socket = await connect(newAdminCookie);
         kiosk = await connect('');
         await checkAccessControl(newAdminCookie, await login('staff@test.local', 'StaffTest123!'));
+        await checkSeatCount();
         const adminHeaders = { headers: { Cookie: newAdminCookie } };
         const repeatedVoice = await event('repeat_voice', () => socket.emit('repeat_voice', {
             ticketNumber: 'NID-R-001', windowName: 'Window 1'
         }));
         assert.deepEqual(repeatedVoice, { ticketNumber: 'NID-R-001', windowName: 'Window 1' });
         const first = await event('ticket_assigned', () => socket.emit('issue_ticket', { dept: 'national' }));
+        assert.equal(first.aheadText, 'You may be next');
+        assert.ok(!('statusUrl' in first) && !('qrSvg' in first), 'no QR code while online sending is off');
         let state = await event('queue_update', () => socket.emit('request_queue_update'));
         const ticket = state.waitingQueue.national.find(ticket => ticket.label === first.label);
         assert.ok(ticket);
@@ -452,6 +528,8 @@ async function runOfflineScenario(databaseEnv) {
         state = await event('queue_update', () => {}, state => !inQueue(state, missing));
         assert.ok(inQueue(state, returned), 'an acknowledged ticket stays after the requeue limit');
         assert.equal((await (await fetch(base + '/api/civil-registration-ticket-status-summary')).json()).requeued, 1, 'pressing twice counts once');
+        assert.doesNotMatch(output, /blocked external|blocked DNS|DB Failed/);
+        await checkOnlineStatus();
         assert.doesNotMatch(output, /blocked external|blocked DNS|DB Failed/);
     } finally {
         await stop();

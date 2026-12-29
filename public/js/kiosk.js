@@ -10,6 +10,8 @@ let kioskMediaIndex = 0;
 let kioskMediaTimer = null;
 let isKioskActive = true;
 const KIOSK_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
+const NO_SEAT_INFO = 'Seat information unavailable';
+let seatText = NO_SEAT_INFO;
 
 const serviceNames = {
     national: { title: 'National ID', prefix: 'NID' },
@@ -190,12 +192,27 @@ function requestTicket(isPriority, isUpdating = false, isLcro = false) {
     document.getElementById('selectionOverlay').style.display = 'none';
 }
 
+function setSeatText(text) {
+    seatText = text;
+    document.getElementById('seatStatus').textContent = text;
+}
+
 function showResult(ticketData) {
     isProcessing = false;
     resetKioskIdleTimer();
     const serviceInfo = serviceNames[ticketData.dept] || serviceNames.other;
     const resultOverlay = document.getElementById('resultOverlay');
     const resultContent = document.getElementById('resultContent');
+    const seconds = ticketData.qrSvg ? 30 : 5; // scanning takes longer than reading
+    const ticketLink = ticketData.qrSvg ? `
+        <div class="ticket-link">
+            <div class="ticket-qr">${ticketData.qrSvg}</div>
+            <div>
+                <p class="ticket-link-title">Scan to follow your number.</p>
+                <p>Please return when 3 people are ahead of you.</p>
+                <p>If you miss your call, you have 10 minutes to return.</p>
+            </div>
+        </div>` : '';
 
     resultContent.innerHTML = `
         <div class="text-success mb-3">
@@ -208,7 +225,10 @@ function showResult(ticketData) {
             <small class="text-muted d-block mb-1">YOUR QUEUE NUMBER</small>
             <span class="ticket-label-large">${ticketData.label}</span>
         </div>
-        <p class="small text-muted mt-3">Please wait for this number to be called.<br>Resetting in 5 seconds...</p>
+        <p class="ticket-ahead">${ticketData.aheadText}</p>
+        <p class="seat-status">${seatText}</p>
+        ${ticketLink}
+        <p class="small text-muted mt-3">Please wait for this number to be called.<br>Resetting in ${seconds} seconds...</p>
         <button class="btn btn-outline-primary mt-2" onclick="closeAll()">Done</button>
     `;
 
@@ -221,7 +241,7 @@ function showResult(ticketData) {
     
     ticketTimeoutId = setTimeout(() => {
         closeAll();
-    }, 5000);
+    }, seconds * 1000);
 }
 
 socket.on('ticket_assigned', (data) => {
@@ -229,6 +249,9 @@ socket.on('ticket_assigned', (data) => {
 });
 
 socket.on('kiosk_media_updated', loadIdleMedia);
+
+socket.on('seat_status', ({ text }) => setSeatText(text));
+socket.on('disconnect', () => setSeatText(NO_SEAT_INFO));
 
 socket.on('ticket_error', (err) => {
     const msg = err && err.error ? err.error : (err && err.message) || 'Ticket request failed';

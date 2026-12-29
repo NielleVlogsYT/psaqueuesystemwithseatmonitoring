@@ -6,8 +6,12 @@ const os = require('os');
 const crypto = require('crypto');
 const { Server } = require('socket.io');
 const { MongoClient, ObjectId } = require('mongodb');
+const QRCode = require('qrcode');
 const { createLocalDatabase } = require('./local-database');
 const { createMysqlDatabase } = require('./mysql-database');
+const { sameKey } = require('./online-status/server');
+const { getSeats, countAhead, buildSnapshot, checkStatusUrl, createSender } = require('./ticket-status');
+const { aheadText, seatText } = require('./online-status/messages');
 
 const app = express();
 const server = http.createServer(app);
@@ -30,6 +34,9 @@ const MYSQL_CONFIG = {
 };
 const LOCAL_ADMIN_EMAIL = process.env.LOCAL_ADMIN_EMAIL || 'admin@psa.local';
 const LOCAL_ADMIN_PASSWORD = process.env.LOCAL_ADMIN_PASSWORD || 'Admin@12345';
+const SEAT_KEY = process.env.SEAT_KEY || '';
+const STATUS_PAGE_KEY = process.env.STATUS_PAGE_KEY || '';
+const STATUS_PAGE_URL = checkStatusUrl(process.env.STATUS_PAGE_URL, STATUS_PAGE_KEY); // '' keeps online sending off
 const uri = process.env.MONGODB_URI || "mongodb://127.0.0.1:27017";
 const client = LOCAL_MODE ? null : new MongoClient(uri);
 
@@ -517,7 +524,50 @@ function getWindowName(windowKey) {
     return windowMap[windowKey] || windowKey;
 }
 
+// Free seats and the online ticket page. A failure here must never stop ticketing.
+let seatReading = null;
+let shownSeatText = seatText(getSeats(null, 0));
+
+function updateSeatText() {
+    const text = seatText(getSeats(seatReading, Date.now()));
+    if (text === shownSeatText) return;
+    shownSeatText = text;
+    io.emit('seat_status', { text });
+}
+
+const statusSender = STATUS_PAGE_URL && createSender({
+    url: STATUS_PAGE_URL,
+    key: STATUS_PAGE_KEY,
+    getSnapshot: () => buildSnapshot(queueStore, getSeats(seatReading, Date.now()), getWindowName)
+});
+
+// Every 5 seconds: catches seat readings that expired, and sends queue changes online.
+setInterval(() => {
+    updateSeatText();
+    if (statusSender) statusSender.tick();
+}, 5000);
+
+async function getTicketLink(code) {
+    if (!STATUS_PAGE_URL) return {};
+    try {
+        const statusUrl = `${STATUS_PAGE_URL}/t/${code}`;
+        return { statusUrl, qrSvg: await QRCode.toString(statusUrl, { type: 'svg', margin: 4 }) };
+    } catch (err) {
+        console.error('QR code failed:', err);
+        return {};
+    }
+}
+
 // --- 5. API ROUTES ---
+app.post('/api/seat-count', (req, res) => {
+    if (!SEAT_KEY || !sameKey(req.get('X-Seat-Key'), SEAT_KEY)) return res.sendStatus(401);
+    const free = req.body?.free;
+    if (!Number.isInteger(free) || free < 0 || free > 500) return res.sendStatus(400);
+    seatReading = { free, at: Date.now() };
+    updateSeatText();
+    res.sendStatus(204);
+});
+
 app.get('/api/config', (req, res) => {
     res.json({
         systemName: SYSTEM_NAME,
@@ -1497,6 +1547,7 @@ io.on('connection', (socket) => {
 
     const uniqueActiveUsers = Array.from(new Map(Object.values(activeUsers).map(u => [u.email, u])).values());
     socket.emit('active_users_list', uniqueActiveUsers);
+    socket.emit('seat_status', { text: shownSeatText });
 
     socket.on('register_active_user', async (data) => {
         activeUsers[socket.id] = { email: socket.data.email, role: socket.data.role, location: data.location, lastSeen: new Date() };
@@ -1613,6 +1664,7 @@ io.on('connection', (socket) => {
 
             const ticket = {
                 id: Date.now().toString() + Math.floor(Math.random() * 1000),
+                code: crypto.randomBytes(8).toString('hex'), // unguessable link to the online ticket page
                 label,
                 department: dept,
                 isPriority: !!isPriority,
@@ -1627,13 +1679,14 @@ io.on('connection', (socket) => {
 
             queueStore.waiting[dept].push(ticket);
             ticketSequences[dept][sequenceKey] = nextSequenceNumber + 1;
+            const ahead = aheadText(countAhead(queueStore.waiting[dept], ticket));
 
             await Promise.all([
                 logEvent('ticket_logs', { ...ticket, action: 'ISSUED' }),
                 saveCurrentState()
             ]);
 
-            socket.emit('ticket_assigned', { label: ticket.label, dept: ticket.department, isPriority: ticket.isPriority, isUpdating: ticket.isUpdating, isLcro: ticket.isLcro, customerType: ticket.customerType });
+            socket.emit('ticket_assigned', { label: ticket.label, dept: ticket.department, isPriority: ticket.isPriority, isUpdating: ticket.isUpdating, isLcro: ticket.isLcro, customerType: ticket.customerType, aheadText: ahead, ...await getTicketLink(ticket.code) });
             if (process.env.DEBUG_TICKETS === '1') console.log(`ISSUED ${ticket.label} -> ${dept} priority=${ticket.isPriority}`);
             await io.emit('ticket_logs_updated');
             syncState();

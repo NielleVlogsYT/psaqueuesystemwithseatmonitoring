@@ -279,6 +279,52 @@ a:focus-visible {
     color: var(--text-primary);
 }
 
+.seat-status {
+    margin: var(--space-2) 0 0;
+    color: var(--psa-blue-dark);
+    font-size: 1.05rem;
+    font-weight: 600;
+}
+
+.ticket-ahead {
+    margin: 0;
+    font-size: 1.25rem;
+    font-weight: 600;
+}
+
+.ticket-link {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-4) var(--space-6);
+    margin-top: var(--space-4);
+}
+
+.ticket-link > div:last-child {
+    flex: 1 1 240px;
+}
+
+.ticket-link p {
+    margin: 0 0 var(--space-2);
+}
+
+.ticket-link-title {
+    font-size: 1.15rem;
+    font-weight: 700;
+}
+
+.ticket-qr {
+    width: 220px;
+    background: #ffffff;
+}
+
+.ticket-qr svg {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
 .ticket-label-large {
     color: var(--psa-blue-dark);
     font-family: 'Cinzel', 'Trajan Pro', 'Times New Roman', serif;
@@ -547,4 +593,18 @@ a:focus-visible {
     height: 100%;
     object-fit: contain;
     background: #0b1220;
+}
+
+/* With a QR code the result is taller, so it must be more compact to fit without scrolling. */
+.popup-box:has(.ticket-link) {
+    padding: var(--space-5) var(--space-6) !important;
+}
+
+.popup-box:has(.ticket-link) .text-success {
+    display: none;
+}
+
+.popup-box:has(.ticket-link) .ticket-receipt {
+    margin: var(--space-3) 0;
+    padding: var(--space-3);
 }
