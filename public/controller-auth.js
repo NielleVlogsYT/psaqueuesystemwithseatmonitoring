@@ -61,6 +61,11 @@ export async function initControllerSession({ elementId, pageLocation, allowedRo
         return;
     }
 
+    authSocket.on('login_required', () => {
+        clearLocalSession();
+        window.location.href = redirectUrl;
+    });
+
     renderUserInfo(elementId, user.email, role);
     registerActiveUser({ email: user.email, role, pageLocation });
     registerControllerWindow({ dept, windowKey, email: user.email });

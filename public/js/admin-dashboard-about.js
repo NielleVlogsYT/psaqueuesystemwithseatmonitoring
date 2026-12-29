@@ -57,44 +57,20 @@ document.querySelectorAll('.clickable-action-card').forEach(card => {
 
         if (data) {
             const iconMarkup = data.iconHtml || `<i class="fas ${data.icon}"></i>`;
-            const iconColor = type === 'mission' ? '#ef4444' : 
-                            type === 'vision' ? '#3b82f6' : 
-                            type === 'qualityPolicy' ? '#f59e0b' : 
-                            type === 'integrity' ? '#06b6d4' : 
-                            type === 'service' ? '#8b5cf6' : 
-                            type === 'adaptability' ? '#10b981' : 
-                            type === 'PSAlogo' ? '#f97316' : '#ef4444';
-            
             modalPayload.innerHTML = `
-                <div style="margin-bottom: 8px;">
-                    ${iconMarkup}
-                </div>
-                <h3 style="color: #ffffff; font-weight: 700; font-size: 1.5rem; margin-bottom: 12px;">${data.title}</h3>
-                <p style="color: #cbd5e1; margin: 0; font-size: 0.95rem; line-height: 1.85;">${data.text}</p>
+                ${data.iconHtml ? iconMarkup : `<div class="modal-icon">${iconMarkup}</div>`}
+                <h3 class="modal-title">${data.title}</h3>
+                <div class="modal-text">${data.text}</div>
             `;
-            
-            const iconEl = modalPayload.querySelector('i');
-            if (iconEl) {
-                iconEl.style.width = '66px';
-                iconEl.style.height = '66px';
-                iconEl.style.borderRadius = '50%';
-                iconEl.style.background = type === 'mission' ? 'rgba(239, 68, 68, 0.15)' : 
-                                        type === 'vision' ? 'rgba(59, 130, 246, 0.15)' :
-                                        type === 'qualityPolicy' ? 'rgba(245, 158, 11, 0.15)' :
-                                        type === 'integrity' ? 'rgba(6, 182, 212, 0.15)' :
-                                        type === 'service' ? 'rgba(139, 92, 246, 0.15)' :
-                                        type === 'adaptability' ? 'rgba(16, 185, 129, 0.15)' :
-                                        type === 'PSAlogo' ? 'rgba(249, 115, 22, 0.15)' : 'rgba(239, 68, 68, 0.15)';
-                iconEl.style.color = iconColor;
-                iconEl.style.display = 'inline-flex';
-                iconEl.style.alignItems = 'center';
-                iconEl.style.justifyContent = 'center';
-                iconEl.style.fontSize = '2rem';
-                iconEl.style.margin = '0 auto';
-            }
-            
+
             modalOverlay.classList.add('active');
+            closeModalBtn.focus();
         }
+    });
+    card.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        card.click();
     });
 });
 

@@ -6,6 +6,12 @@ const os = require('node:os');
 const vm = require('node:vm');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
+// The bundled browser client cannot send headers, so the login cookie is added here.
+let socketCookie = '';
+const NativeWebSocket = globalThis.WebSocket;
+globalThis.WebSocket = class extends NativeWebSocket {
+    constructor(url) { super(url, { headers: { Cookie: socketCookie } }); }
+};
 const { io } = require(path.join(path.dirname(require.resolve('socket.io')), '../client-dist/socket.io.js'));
 const root = path.resolve(__dirname, '..');
 
@@ -160,11 +166,14 @@ test('the same scenario works against MySQL', {
 async function runOfflineScenario(databaseEnv) {
     const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'psa-offline-'));
     const database = path.join(temporary, 'database.json');
-    let child, socket, base;
+    // Shortens only the 10-minute requeue limit, so the test can see it run out.
+    const shortRequeue = path.join(temporary, 'short-requeue.cjs');
+    fs.writeFileSync(shortRequeue, 'const wait = setTimeout; globalThis.setTimeout = (run, ms, ...args) => wait(run, ms === 600000 ? 1000 : ms, ...args);');
+    let child, socket, kiosk, base;
     let output = '';
     async function start() {
         output = '';
-        child = spawn(process.execPath, ['--require', path.join(__dirname, 'offline-network-guard.cjs'), 'server.js'], {
+        child = spawn(process.execPath, ['--require', path.join(__dirname, 'offline-network-guard.cjs'), '--require', shortRequeue, 'server.js'], {
             cwd: root, windowsHide: true,
             env: { ...process.env, PORT: '0', HOST: '127.0.0.1', LOCAL_DB_PATH: database,
                 KIOSK_MEDIA_MANIFEST: path.join(temporary, 'kiosk-media.json'),
@@ -185,21 +194,82 @@ async function runOfflineScenario(databaseEnv) {
     }
     async function stop() {
         socket?.disconnect();
+        kiosk?.disconnect();
         if (child && child.exitCode === null) { const done = once(child, 'exit'); child.kill(); await done; }
     }
-    async function post(url, body) {
-        return fetch(base + url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    async function post(url, body, cookie = '') {
+        return fetch(base + url, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify(body) });
     }
-    async function event(name, action, accept = () => true) {
+    async function login(email, password) {
+        return (await post('/api/local-login', { email, password })).headers.get('set-cookie').split(';')[0];
+    }
+    async function connect(cookie) {
+        socketCookie = cookie;
+        const client = io(base, { transports: ['websocket'], autoConnect: false, forceNew: true });
+        await event('connect', () => client.connect(), undefined, client);
+        return client;
+    }
+    async function checkAccessControl(adminCookie, staffCookie) {
+        const get = (url, cookie = '', method = 'GET') => fetch(base + url, { method, headers: { Cookie: cookie } });
+        const adminOnly = [
+            ['/api/set-role', 'POST'], ['/api/ban-user', 'POST'], ['/api/check-user-exists', 'POST'],
+            ['/api/system-logs/delete_range', 'POST'], ['/api/delete-user/nobody@test.local', 'DELETE'],
+            ['/api/system-logs/ticket_logs/000000000000000000000000', 'DELETE'], ['/api/system-logs/roles', 'GET'],
+            ['/api/system-logs/ticket_logs', 'GET'], ['/api/ticket-logs-range?start=2020-01-01&end=2020-01-02', 'GET']
+        ];
+        for (const [url, method] of adminOnly) {
+            for (const [cookie, status] of [['', 401], [staffCookie, 403]]) {
+                const response = method === 'POST' ? await post(url, { email: 'nobody@test.local', role: 'admin' }, cookie) : await get(url, cookie, method);
+                assert.equal(response.status, status, `${method} ${url}`);
+            }
+        }
+        assert.equal((await get('/api/system-logs/employee_accounts', adminCookie)).status, 404, 'password hashes are not readable as logs');
+        assert.equal((await post('/api/log-user-logout', { email: 'offline@test.local' })).status, 401);
+        assert.equal((await get('/api/get-employee?email=offline@test.local')).status, 401);
+        assert.equal((await get('/api/get-employee?email=offline@test.local', staffCookie)).status, 403);
+        assert.equal((await get('/api/get-employee?email=staff@test.local', staffCookie)).status, 200);
+        const roleOf = async (email, cookie) => (await (await post('/api/get-role', { email }, cookie)).json()).role;
+        assert.equal(await roleOf('offline@test.local'), 'unauthorized');
+        assert.equal(await roleOf('offline@test.local', staffCookie), 'controller', 'role comes from the login, not the request');
+
+        const { label } = await event('ticket_assigned', () => kiosk.emit('issue_ticket', { dept: 'civil' }), undefined, kiosk);
+        const waiting = async () => (await event('queue_update', () => kiosk.emit('request_queue_update'), undefined, kiosk)).waitingQueue.civil;
+        const ticketId = (await waiting()).find(ticket => ticket.label === label).id;
+        for (const name of ['assign_ticket', 'complete_ticket', 'terminate_ticket', 'requeue_ticket', 'manual_requeue_waiting_ticket',
+            'acknowledge_requeue_ticket', 'manual_terminate_waiting_ticket', 'repeat_voice', 'register_active_user', 'register_controller_window',
+            'reset_system', 'reset_queues', 'reset_Dailyqueues', 'kick_user']) {
+            await event('login_required', () => kiosk.emit(name, { dept: 'civil', window: 'window1', ticketId, ticketNumber: label }), undefined, kiosk);
+        }
+        const staff = await connect(staffCookie);
+        try {
+            for (const name of ['reset_system', 'reset_queues', 'reset_Dailyqueues', 'kick_user']) {
+                await event('login_required', () => staff.emit(name, 'offline@test.local'), undefined, staff);
+            }
+            assert.ok((await waiting()).some(ticket => ticket.id === ticketId), 'refused actions leave the queue alone');
+            const users = await event('active_users_list', () => staff.emit('register_active_user', { email: 'offline@test.local', location: 'Test' }), undefined, staff);
+            assert.deepEqual(users.map(user => user.email), ['staff@test.local'], 'staff cannot appear as someone else');
+            await event('reset_queues_success', () => socket.emit('reset_queues'));
+            assert.deepEqual(await waiting(), []);
+            await event('force_logout_signal', () => socket.emit('kick_user', 'staff@test.local'));
+            await event('login_required', () => staff.emit('repeat_voice', { ticketNumber: label }), undefined, staff);
+            assert.equal(await roleOf('staff@test.local', staffCookie), 'unauthorized', 'kicking ends the login');
+        } finally {
+            staff.disconnect();
+        }
+        const rangeStart = new Date(Date.now() - 86400000).toISOString();
+        const rangeEnd = new Date(Date.now() + 86400000).toISOString();
+        assert.equal((await post('/api/system-logs/delete_range', { start: rangeStart, end: rangeEnd }, adminCookie)).status, 200);
+    }
+    async function event(name, action, accept = () => true, client = socket) {
         const pending = new Promise((resolve, reject) => {
             const timeout = setTimeout(() => reject(new Error(`Missing ${name}`)), 4000);
             const listener = data => {
                 if (!accept(data)) return;
-                socket.off(name, listener);
+                client.off(name, listener);
                 clearTimeout(timeout);
                 resolve(data);
             };
-            socket.on(name, listener);
+            client.on(name, listener);
         });
         action();
         return pending;
@@ -228,8 +298,8 @@ async function runOfflineScenario(databaseEnv) {
         assert.equal(servedMedia.status, 200);
         assert.equal(servedMedia.headers.get('content-type'), 'image/png');
         assert.deepEqual(Buffer.from(await servedMedia.arrayBuffer()), png);
-        await post('/api/set-role', { email: 'edit@test.local', role: 'controller', localPassword: 'InitialTest123!' });
-        await post('/api/set-role', { email: 'staff@test.local', role: 'controller', localPassword: 'StaffTest123!' });
+        await post('/api/set-role', { email: 'edit@test.local', role: 'controller', localPassword: 'InitialTest123!' }, adminCookie);
+        await post('/api/set-role', { email: 'staff@test.local', role: 'controller', localPassword: 'StaffTest123!' }, adminCookie);
         const staffLogin = await post('/api/local-login', { email: 'staff@test.local', password: 'StaffTest123!' });
         const staffCookie = staffLogin.headers.get('set-cookie').split(';')[0];
         const editRequest = {
@@ -252,7 +322,7 @@ async function runOfflineScenario(databaseEnv) {
         assert.equal((await post('/api/local-login', { email: 'edit@test.local', password: 'InitialTest123!' })).status, 401);
         await fetch(base + '/api/local-logout', { method: 'POST', headers: { Cookie: adminCookie } });
         assert.equal((await fetch(base + '/api/update-user', { ...editRequest, headers: editRequest.headers })).status, 401);
-        await post('/api/set-role', { email: 'staff@test.local', role: 'controller', localPassword: 'StaffTest123!' });
+        const newAdminCookie = await login('offline@test.local', 'OfflineTest123!');
         assert.equal((await (await post('/api/local-login', { email: 'staff@test.local', password: 'StaffTest123!' })).json()).success, true);
         const files = fs.readdirSync(path.join(root, 'public'), { recursive: true }).filter(file => /\.html$/.test(file));
         for (const file of files) {
@@ -269,8 +339,10 @@ async function runOfflineScenario(databaseEnv) {
                 assert.ok(fs.existsSync(path.join(root, 'public/vendor', match[1])), match[1]);
             }
         }
-        socket = io(base, { transports: ['websocket'], autoConnect: false });
-        await event('connect', () => socket.connect());
+        socket = await connect(newAdminCookie);
+        kiosk = await connect('');
+        await checkAccessControl(newAdminCookie, await login('staff@test.local', 'StaffTest123!'));
+        const adminHeaders = { headers: { Cookie: newAdminCookie } };
         const repeatedVoice = await event('repeat_voice', () => socket.emit('repeat_voice', {
             ticketNumber: 'NID-R-001', windowName: 'Window 1'
         }));
@@ -298,14 +370,14 @@ async function runOfflineScenario(databaseEnv) {
         assert.equal(summary.allTimeTransactions, 1);
         assert.equal(summary.monthlyNational[currentPhMonth], 1);
         assert.equal(summary.monthlyCivil[currentPhMonth], 0);
-        const logs = await (await fetch(base + '/api/system-logs/ticket_logs')).json();
+        const logs = await (await fetch(base + '/api/system-logs/ticket_logs', adminHeaders)).json();
         assert.match(JSON.stringify(logs), /COMPLETED/);
         const phToday = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
-        const rangedLogs = await (await fetch(`${base}/api/system-logs/ticket_logs?startDate=${phToday}&endDate=${phToday}`)).json();
+        const rangedLogs = await (await fetch(`${base}/api/system-logs/ticket_logs?startDate=${phToday}&endDate=${phToday}`, adminHeaders)).json();
         assert.equal(rangedLogs.success, true);
         assert.ok(rangedLogs.logs.some(log => log.action === 'COMPLETED'));
-        assert.equal((await fetch(`${base}/api/system-logs/ticket_logs?startDate=invalid&endDate=${phToday}`)).status, 400);
-        assert.equal((await fetch(`${base}/api/system-logs/ticket_logs?startDate=${phToday}&endDate=2020-01-01`)).status, 400);
+        assert.equal((await fetch(`${base}/api/system-logs/ticket_logs?startDate=invalid&endDate=${phToday}`, adminHeaders)).status, 400);
+        assert.equal((await fetch(`${base}/api/system-logs/ticket_logs?startDate=${phToday}&endDate=2020-01-01`, adminHeaders)).status, 400);
         assert.equal((await fetch(base + '/api/daily-transactions')).status, 200);
         await stop();
         await start();
@@ -325,8 +397,7 @@ async function runOfflineScenario(databaseEnv) {
         assert.deepEqual((await (await fetch(base + '/api/kiosk-media')).json()).media, []);
         assert.equal(fs.existsSync(path.join(temporary, 'kiosk-media-files', `${uploadedMedia.id}.png`)), false);
         assert.equal((await (await post('/api/local-login', { email: 'staff@test.local', password: 'StaffTest123!' })).json()).success, true);
-        socket = io(base, { transports: ['websocket'], autoConnect: false });
-        await event('connect', () => socket.connect());
+        socket = await connect(restartedAdminCookie);
         const next = await event('ticket_assigned', () => socket.emit('issue_ticket', { dept: 'national' }));
         assert.notEqual(next.label, first.label);
         const restartedSummary = await (await fetch(base + '/api/admin-dashboard-summary')).json();
@@ -343,6 +414,21 @@ async function runOfflineScenario(databaseEnv) {
         assert.match(followUpTicket.label, /^NID-F-/);
         const followUpCategories = await (await fetch(base + '/api/national-id-ticket-categories?liveOnly=true')).json();
         assert.equal(followUpCategories.updating, 1);
+        const requeued = [];
+        for (let count = 0; count < 2; count++) {
+            const { label } = await event('ticket_assigned', () => socket.emit('issue_ticket', { dept: 'civil' }));
+            state = await event('queue_update', () => socket.emit('request_queue_update'));
+            requeued.push(state.waitingQueue.civil.find(ticket => ticket.label === label));
+        }
+        const [returned, missing] = requeued;
+        const inQueue = (state, { id }) => state.waitingQueue.civil.find(ticket => ticket.id === id);
+        await event('queue_update', () => {
+            for (const { id } of requeued) socket.emit('manual_requeue_waiting_ticket', { dept: 'civil', ticketId: id });
+            for (let press = 0; press < 2; press++) socket.emit('acknowledge_requeue_ticket', { dept: 'civil', ticketId: returned.id });
+        }, state => inQueue(state, missing)?.requeueTime && !inQueue(state, returned)?.requeueTime);
+        state = await event('queue_update', () => {}, state => !inQueue(state, missing));
+        assert.ok(inQueue(state, returned), 'an acknowledged ticket stays after the requeue limit');
+        assert.equal((await (await fetch(base + '/api/civil-registration-ticket-status-summary')).json()).requeued, 1, 'pressing twice counts once');
         assert.doesNotMatch(output, /blocked external|blocked DNS|DB Failed/);
     } finally {
         await stop();

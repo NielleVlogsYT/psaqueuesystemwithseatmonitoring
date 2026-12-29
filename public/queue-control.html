@@ -232,9 +232,14 @@
         document.title = `${appConfig.systemName || 'PSA Queuing'} - Department Selection`;
         const auth = { get currentUser() { return getLocalSession(); } };
         const signOut = async () => {
-            localStorage.removeItem('psa_local_session');
+            try {
+                await fetch('/api/local-logout', { method: 'POST' });
+            } finally {
+                localStorage.removeItem('psa_local_session');
+            }
         };
         const socket = io();
+        socket.on('login_required', () => { window.location.href = '/login.html'; });
 
         let selectedDepartmentId = "";
 

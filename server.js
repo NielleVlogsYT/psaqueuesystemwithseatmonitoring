@@ -38,7 +38,7 @@ let adminOTPs = {};
 let requeueTimers = {};
 const localSessions = new Map();
 const LOCAL_SESSION_COOKIE = 'psa_local_session';
-const LOCAL_SESSION_TTL_MS = 8 * 60 * 60 * 1000;
+const LOCAL_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 const PH_SG_UTC_OFFSET_MS = 8 * 60 * 60 * 1000;
 const PH_SG_TIME_ZONE = 'Asia/Manila';
 const KIOSK_MEDIA_MANIFEST = process.env.KIOSK_MEDIA_MANIFEST || path.join(__dirname, 'data', 'kiosk-media.json');
@@ -204,11 +204,29 @@ function getKioskMediaName(encodedName) {
         .slice(0, 120) || 'Kiosk media';
 }
 
-async function requireLocalAdmin(req, res, next) {
+// Accepts an HTTP request or a Socket.IO handshake; both carry the login cookie.
+async function getLocalAccount(req) {
     const email = getLocalSessionEmail(req);
-    if (!email) return res.status(401).json({ success: false, error: 'Admin login required' });
-    const account = await db.collection('employee_accounts').findOne({ email });
-    if (!account || account.role !== 'admin') {
+    const account = email && await db.collection('employee_accounts').findOne({ email });
+    return account && account.role !== 'banned' ? account : null;
+}
+
+function endLocalSessions(email) {
+    for (const [token, session] of localSessions) {
+        if (session.email === email) localSessions.delete(token);
+    }
+}
+
+async function requireLocalLogin(req, res, next) {
+    req.account = await getLocalAccount(req);
+    if (!req.account) return res.status(401).json({ success: false, error: 'Login required' });
+    next();
+}
+
+async function requireLocalAdmin(req, res, next) {
+    const account = await getLocalAccount(req);
+    if (!account) return res.status(401).json({ success: false, error: 'Admin login required' });
+    if (account.role !== 'admin') {
         return res.status(403).json({ success: false, error: 'Administrator access required' });
     }
     next();
@@ -713,7 +731,7 @@ app.post('/api/send-welcome-email', async (req, res) => {
 
 
 // PRE-FLIGHT CHECK: Duplicate validation
-app.post('/api/check-user-exists', async (req, res) => {
+app.post('/api/check-user-exists', requireLocalAdmin, async (req, res) => {
     try {
         const { email, employeeId } = req.body;
         
@@ -727,6 +745,12 @@ app.post('/api/check-user-exists', async (req, res) => {
     } catch (err) {
         res.status(500).json({ error: 'Database validation error' });
     }
+});
+
+app.use('/api/system-logs', requireLocalAdmin);
+app.param('folder', (req, res, next, folder) => {
+    if (['ticket_logs', 'master_history', 'auth_logs'].includes(folder)) return next();
+    res.status(404).json({ success: false, error: 'Unknown log' });
 });
 
 app.get('/api/system-logs/roles', async (req, res) => {
@@ -770,6 +794,7 @@ app.post('/api/update-user', async (req, res) => {
         const result = await db.collection('employee_accounts').updateOne({ email: oldEmail }, { $set: updates });
         if (!result.matchedCount) return res.status(404).json({ success: false, error: 'User account not found' });
 
+        endLocalSessions(oldEmail);
         io.emit('force_logout_signal', oldEmail);
         res.json({ success: true });
     } catch (err) {
@@ -780,32 +805,23 @@ app.post('/api/update-user', async (req, res) => {
 
 app.post('/api/get-role', async (req, res) => {
     try {
-        const email = req.body.email;
-        let user = await db.collection('employee_accounts').findOne({ email: email });
+        const user = await getLocalAccount(req);
+        if (!user) return res.json({ success: true, role: 'unauthorized' });
+        const email = user.email;
         
         const masterAdmins = ['akosideynyel@gmail.com', 'marviccanque@gmail.com', 'paultimothy1477@gmail.com']; 
         if (LOCAL_MODE) masterAdmins.push(LOCAL_ADMIN_EMAIL);
         
-        // Default to unauthorized when no local account exists.
-        let finalRole = 'unauthorized';
+        let finalRole = user.role;
 
         if (masterAdmins.includes(email)) {
             finalRole = 'admin';
-            if (!user) {
-                await db.collection('employee_accounts').insertOne({
-                    email: email,
-                    role: 'admin',
-                    createdAt: new Date(),
-                    updatedAt: new Date()
-                });
-            } else if (user.role !== 'admin') {
+            if (user.role !== 'admin') {
                 await db.collection('employee_accounts').updateOne(
                     { email: email },
                     { $set: { role: 'admin', updatedAt: new Date() } }
                 );
             }
-        } else if (user) {
-            finalRole = user.role;
         }
 
         res.json({ success: true, role: finalRole });
@@ -816,7 +832,7 @@ app.post('/api/get-role', async (req, res) => {
 });
 
 // --- GET EMPLOYEE PROFILE ENDPOINT (WITH LOGS) ---
-app.get('/api/get-employee', async (req, res) => {
+app.get('/api/get-employee', requireLocalLogin, async (req, res) => {
     try {
         console.log(`[SERVER] /api/get-employee requested by: ${req.query.email}`);
         
@@ -827,6 +843,9 @@ app.get('/api/get-employee', async (req, res) => {
         
         const userEmail = req.query.email;
         if (!userEmail) return res.status(400).json({ success: false, message: "Email is required" });
+        if (userEmail !== req.account.email && req.account.role !== 'admin') {
+            return res.status(403).json({ success: false, message: "Administrator access required" });
+        }
 
         const employee = await db.collection('employee_accounts').findOne({ email: userEmail });
 
@@ -843,7 +862,7 @@ app.get('/api/get-employee', async (req, res) => {
     }
 });
 
-app.post('/api/set-role', async (req, res) => {
+app.post('/api/set-role', requireLocalAdmin, async (req, res) => {
     const body = { ...req.body };
     if (LOCAL_MODE && body.localPassword) {
         body.passwordHash = hashPassword(body.localPassword);
@@ -861,7 +880,7 @@ app.post('/api/set-role', async (req, res) => {
     res.json({ success: true });
 });
 
-app.post('/api/ban-user', async (req, res) => {
+app.post('/api/ban-user', requireLocalAdmin, async (req, res) => {
     try {
         const { email } = req.body;
         await db.collection('employee_accounts').updateOne(
@@ -874,13 +893,14 @@ app.post('/api/ban-user', async (req, res) => {
     }
 });
 
-app.delete('/api/delete-user/:email', async (req, res) => {
+app.delete('/api/delete-user/:email', requireLocalAdmin, async (req, res) => {
     try {
         if (!db) return res.status(500).json({ success: false, error: "Database offline" });
         const emailToDelete = req.params.email;
 
         await db.collection('employee_accounts').deleteOne({ email: emailToDelete });
         
+        endLocalSessions(emailToDelete);
         io.emit('force_logout_signal', emailToDelete);
 
         res.json({ success: true });
@@ -990,12 +1010,12 @@ app.post('/api/system-logs/delete_range', async (req, res) => {
     }
 });
 
-app.post('/api/log-user-logout', async (req, res) => {
+app.post('/api/log-user-logout', requireLocalLogin, async (req, res) => {
     try {
-        const { email, userId } = req.body;
+        const { email } = req.account;
         await logEvent('auth_logs', {
-            email: email || 'Unknown',
-            userId: userId || email || 'Unknown',
+            email,
+            userId: email,
             action: 'LOGOUT',
             status: 'logout',
             windows: 'N/A'
@@ -1269,7 +1289,7 @@ function deduplicateLogs(logs) {
     return deduplicated;
 }
 
-app.get('/api/ticket-logs-range', async (req, res) => {
+app.get('/api/ticket-logs-range', requireLocalAdmin, async (req, res) => {
     try {
         if (!db) return res.status(500).json({ success: false, error: "Database offline" });
 
@@ -1411,18 +1431,39 @@ app.get('/api/admin-dashboard-summary', async (req, res) => {
 });
 
 // --- 6. SOCKET.IO ---
+// The kiosk and public display never log in; every other event needs a staff login.
+const PUBLIC_EVENTS = ['issue_ticket', 'request_queue_update'];
+const ADMIN_EVENTS = ['reset_system', 'reset_queues', 'reset_Dailyqueues', 'kick_user'];
+
 io.on('connection', (socket) => {
+    socket.use(async ([event], next) => {
+        if (PUBLIC_EVENTS.includes(event)) return next();
+        try {
+            const account = await getLocalAccount(socket.handshake);
+            if (!account || (ADMIN_EVENTS.includes(event) && account.role !== 'admin')) {
+                return socket.emit('login_required');
+            }
+            socket.data.email = account.email;
+            socket.data.role = account.role;
+        } catch (err) {
+            console.error('Login check failed:', err);
+            return socket.emit('ticket_error', { error: 'Server error checking login' });
+        }
+        next();
+    });
+
     const uniqueActiveUsers = Array.from(new Map(Object.values(activeUsers).map(u => [u.email, u])).values());
     socket.emit('active_users_list', uniqueActiveUsers);
 
     socket.on('register_active_user', async (data) => {
-        activeUsers[socket.id] = { email: data.email, role: data.role, location: data.location, lastSeen: new Date() };
-        await logEvent('auth_logs', { email: data.email, action: 'LOGIN', location: data.location });
+        activeUsers[socket.id] = { email: socket.data.email, role: socket.data.role, location: data.location, lastSeen: new Date() };
+        await logEvent('auth_logs', { email: socket.data.email, action: 'LOGIN', location: data.location });
         broadcastActiveUsers();
     });
 
     socket.on('register_controller_window', (data) => {
-        const { dept, windowKey, email } = data;
+        const { dept, windowKey } = data;
+        const { email } = socket.data;
         const lockKey = `${dept}_${windowKey}`;
 
         if (windowLocks[lockKey] && windowLocks[lockKey] !== email) {
@@ -1632,7 +1673,7 @@ io.on('connection', (socket) => {
             if (requeueTimers[ticketLabel]) clearTimeout(requeueTimers[ticketLabel]);
             requeueTimers[ticketLabel] = setTimeout(async () => {
                 const deptQueues = queueStore.waiting[dept];
-                const index = deptQueues.findIndex(t => t.label === ticketLabel);
+                const index = deptQueues.findIndex(t => t.label === ticketLabel && t.requeueTime);
                 if (index !== -1) {
                     deptQueues.splice(index, 1);
                     await logEvent('ticket_logs', { label: ticketLabel, department: dept, action: 'AUTO_TERMINATED_AFTER_REQUEUE', reason: '10 minute requeue timeout' });
@@ -1671,7 +1712,7 @@ io.on('connection', (socket) => {
             if (requeueTimers[ticketLabel]) clearTimeout(requeueTimers[ticketLabel]);
             requeueTimers[ticketLabel] = setTimeout(async () => {
                 const deptQueues = queueStore.waiting[dept];
-                const idx = deptQueues.findIndex(t => t.label === ticketLabel);
+                const idx = deptQueues.findIndex(t => t.label === ticketLabel && t.requeueTime);
                 if (idx !== -1) {
                     deptQueues.splice(idx, 1);
                     await logEvent('ticket_logs', { label: ticketLabel, department: dept, action: 'AUTO_TERMINATED_AFTER_REQUEUE', reason: '10 minute requeue timeout' });
@@ -1689,7 +1730,10 @@ io.on('connection', (socket) => {
 
         const queue = queueStore.waiting[dept];
         const ticket = queue.find(t => t.id === ticketId);
-        if (ticket) {
+        if (ticket?.requeueTime) {
+            // The customer is back, so the ticket waits normally again.
+            cancelRequeueTimer(ticket.label);
+            delete ticket.requeueTime;
             await logEvent('ticket_logs', { label: ticket.label, department: dept, action: 'REQUEUED', reason: 'Requeue acknowledged by staff' });
             await saveCurrentState();
             syncState();
@@ -1721,6 +1765,7 @@ io.on('connection', (socket) => {
 
     socket.on('kick_user', (email) => {
         if (!email) return;
+        endLocalSessions(email);
         io.emit('force_logout_signal', email);
     });
 

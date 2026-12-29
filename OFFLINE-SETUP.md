@@ -29,6 +29,8 @@ To change the passwords, stop PSA Queuing and run `tools/reset-mysql-root.ps1` f
 
 These defaults apply when creating the local administrator for the first time. Existing local accounts and passwords remain in place. Change the initial password using the account password controls. Create staff accounts from the administrator dashboard; provide their credentials directly, because welcome emails and email password resets are unavailable offline.
 
+The server checks the login for every staff and admin action. Only taking a ticket at the kiosk and viewing the public display work without one. A login lasts 12 hours and ends when the server restarts; staff then return to the login page, and the queue is kept.
+
 ## Other devices
 
 Keep the host PC running. Connect controllers, tablets, kiosks, and displays to the same router, Wi-Fi, or Ethernet LAN; the router does not need internet service. Open the LAN address printed by the launcher, using its displayed port. Allow the Node.js server through Windows Firewall on the private network if prompted. `localhost` refers to the device you are using, so use the host PC's LAN address on other devices.

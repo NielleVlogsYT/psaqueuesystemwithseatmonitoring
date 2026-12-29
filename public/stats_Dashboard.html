@@ -5,6 +5,7 @@
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
         <title>PSA Queuing Statistics</title>
         <link rel="icon" type="image/png" href="/res/psa_logo.jpg">
+        <link href="/vendor/fonts.css" rel="stylesheet">
         <link href="/vendor/boxicons.min.css" rel="stylesheet" />
         <link rel="icon" type="image/png" href="./res/PSA.png">
         <script src="/socket.io/socket.io.js"></script>
@@ -12,213 +13,140 @@
         <script src="/vendor/chartjs-plugin-datalabels.min.js"></script>
 
         <style>
-            :root { --primary: #2e70ff; --bg-main: url('./res/Philippine-Statistics-Authority-PSA.png'); --sidebar-bg: #0c2d62; --text-muted: #64748b; --white: #ffffffe3; --shadow: 0 4px 12px rgba(0, 0, 0, 0.05); --transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); --main_chart-color: rgba(255, 255, 255, 0.9); --primary-hover: #007acc; }
-            * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Inter', sans-serif; }
-            
-            body { background: #f4f7f6; color: #1f2a3a; min-height: 100vh; background: linear-gradient(135deg, rgba(1, 61, 129, 0.25), rgba(7, 112, 233, 0.25)), url('./res/Philippine-Statistics-Authority-PSA.png') center / cover fixed; }
-            body::before { content: ""; position: fixed; inset: 0; background: var(--bg-main); background-size: cover; filter: blur(15px); z-index: -2; opacity: 0.45;}
-             @media (prefers-reduced-motion: reduce) { body::before { animation: none; } }
-
-            /* --- Global Layout Wrapper --- */
-
-            .dashboard { display: flex; height: 100vh; overflow: hidden; position: relative; z-index: 1; }
-
-            /* --- Sidebar Navigation Menu Layout --- */
-
-            .sidebar { width: 60px; background: var(--sidebar-bg); display: flex; flex-direction: column; transition: var(--transition); padding: 1rem 0.35rem; z-index: 100;box-shadow: 2px 0 10px rgba(8, 36, 92, 0.1);}
-            .sidebar.expanded { width: 320px; }
-            
-            .sidebar-header { width: 100%; display: flex; align-items: center; }
-            .toggle-btn { display: flex; align-items: center; padding: 14px; cursor: pointer; color: white; font-size: 1.5rem; margin-bottom: 1.5rem;width: 100%;border-radius: 8px;transition: var(--transition);}
-            .toggle-btn:hover { background: rgba(255,255,255,0.1); }
-            .toggle-btn i { transition: none; }
-            
-            .menu-label { font-size: 1.1rem; font-weight: 700; margin-left: 15px; display: none; white-space: nowrap; opacity: 0; transform: translateX(-10px); transition: opacity 0.3s ease, transform 0.3s ease; }
-            .sidebar.expanded .menu-label { display: inline-block; opacity: 1; transform: translateX(0); }
-            .sidebar-menu { display: flex; flex-direction: column; height: 100%; gap: 10px; }
-            .sidebar-icon { display: flex; align-items: center; padding: 10px; border-radius: 8px; color: #cbd5e1; cursor: pointer; transition: var(--transition); text-decoration: none;position: relative;overflow: hidden;}
-            .sidebar-icon i { font-size: 1.5rem; min-width: 40px; display: flex; justify-content: left; transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275); }
-            .nav-text { opacity: 0; display: none; white-space: nowrap; transform: translateX(-15px); transition: opacity 0.3s ease, transform 0.3s ease; font-weight: 500; }
-            .sidebar.expanded .nav-text { opacity: 1; display: inline-block; margin-left: 5px; transform: translateX(0); }
-            @media (hover: hover) and (min-width: 769px) {
-                .sidebar:hover { width: 320px; }
-                .sidebar:hover .menu-label { display: inline-block; opacity: 1; transform: translateX(0); }
-                .sidebar:hover .nav-text { opacity: 1; display: inline-block; margin-left: 5px; transform: translateX(0); }
+            /* Colors match kiosk.css, queue_Status.html and admin_dashboard.css. Change them together. */
+            :root {
+                --psa-blue: #234b9b;
+                --psa-blue-dark: #193b7a;
+                --psa-blue-soft: #e8eef9;
+                --psa-gold: #d6b32d;
+                --psa-gold-dark: #745900;
+                --psa-gold-soft: #f8edc5;
+                --psa-red: #b52e39;
+                --page-bg: #f3f5f8;
+                --surface: #ffffff;
+                --surface-soft: #f8fafc;
+                --text-primary: #182230;
+                --text-secondary: #526173;
+                --border: #d8e0ea;
+                --control-border: #8494a8;
+                --shadow: 0 8px 24px rgba(24, 34, 48, 0.07);
+                --radius-sm: 8px;
+                --radius-lg: 16px;
+                --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
             }
-            
-            /* Sidebar Item Hover Animations */
+            * { box-sizing: border-box; margin: 0; padding: 0; }
+            [hidden] { display: none !important; }
+            body { background: var(--page-bg); color: var(--text-primary); font-family: 'Inter', 'Segoe UI', Roboto, sans-serif; line-height: 1.5; }
+            button, input, select { font: inherit; }
+            button { cursor: pointer; }
+            button:disabled { cursor: not-allowed; opacity: 0.6; }
+            ::selection { background: var(--psa-gold-soft); color: var(--text-primary); }
+            :focus-visible { outline: 3px solid var(--psa-blue); outline-offset: 2px; }
+            .sidebar :focus-visible, .dashboard-header :focus-visible { outline-color: var(--psa-gold); }
 
-            .sidebar-icon:hover { background: rgba(255, 255, 255, 0.1); color: #ffffff; padding-left: 14px; }
-            .sidebar-icon:hover i { transform: scale(1.15) translateX(2px); }
-            .sidebar-icon:focus-visible { outline: 2px solid #2e70ff; outline-offset: -2px; border-radius: 8px; }
-            
-            /* Active State Enhancements */
+            /* Layout and sidebar */
+            .dashboard { display: flex; height: 100vh; height: 100dvh; overflow: hidden; }
+            .sidebar { flex: 0 0 auto; display: flex; flex-direction: column; width: 68px; padding: 12px 10px; overflow: hidden auto; background: var(--psa-blue-dark); transition: width 0.2s var(--ease-out); }
+            .sidebar.expanded { width: 236px; }
+            .toggle-btn, .sidebar-icon { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 0 12px; border: 0; border-radius: var(--radius-sm); background: transparent; color: #dbe5f7; font-weight: 600; text-align: left; white-space: nowrap; }
+            .toggle-btn { margin-bottom: 16px; color: #ffffff; }
+            .toggle-btn i, .sidebar-icon i { flex: 0 0 24px; font-size: 1.5rem; }
+            .sidebar-menu { display: flex; flex: 1; flex-direction: column; gap: 6px; }
+            .toggle-btn:hover, .sidebar-icon:hover { background: rgba(255, 255, 255, 0.12); color: #ffffff; }
+            .sidebar-icon.active { background: #ffffff; color: var(--psa-blue-dark); }
+            .nav-text, .menu-label { opacity: 0; transition: opacity 0.15s ease; }
+            .sidebar.expanded .nav-text, .sidebar.expanded .menu-label { opacity: 1; }
+            #btnReturnAdmin { margin-top: auto; border: 1px solid #9aacc9; }
 
-            .sidebar-icon.active { background: var(--primary); color: #0c2d62; font-weight: 600; box-shadow: 0 4px 12px rgba(159, 212, 252, 0.3); animation: activePulse 2s infinite ease-in-out; }
-            .sidebar-icon.active i { transform: scale(1.05); color: #0c2d62; }
-            .sidebar-icon.active:hover { background: var(--primary); color: #0c2d62; padding-left: 10px; }
-            .sidebar-icon.active:hover i { transform: scale(1.05); }
+            .main-content { flex: 1; min-width: 0; overflow-y: auto; }
+            .section { display: none; }
+            .section.active { display: block; padding-bottom: 28px; }
+            .section > :not(.dashboard-header) { max-width: 1400px; margin: 20px auto 0; padding: 0 28px; }
 
-            @keyframes activePulse {
-                0% { box-shadow: 0 4px 12px rgba(159, 212, 252, 0.3); }
-                50% { box-shadow: 0 4px 20px rgba(159, 212, 252, 0.6); }
-                100% { box-shadow: 0 4px 12px rgba(159, 212, 252, 0.3); }
-            }
+            /* Header */
+            .dashboard-header { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 72px; padding: 10px 28px; border-bottom: 3px solid var(--psa-gold); background: var(--psa-blue); color: #ffffff; }
+            .dashboard-header h1 { font-size: 1.25rem; line-height: 1.3; }
+            .header-subtitle { color: #dbe5f7; font-size: 0.875rem; }
+            .dashboard-header-actions { display: flex; align-items: center; gap: 20px; }
+            .home-dashboard-clock { text-align: right; font-variant-numeric: tabular-nums; }
+            .clock-display { font-size: 1.0625rem; font-weight: 700; line-height: 1.3; }
+            .date-display { color: #dbe5f7; font-size: 0.875rem; }
+            .excel-export-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 0; border-radius: var(--radius-sm); background: #ffffff; color: var(--psa-blue-dark); font-weight: 600; white-space: nowrap; }
+            .excel-export-btn:hover:not(:disabled) { background: var(--psa-gold-soft); }
+            .excel-export-btn i { font-size: 1.25rem; }
 
-            #btnReturnAdmin { background: #ef4444; color: #ffffff; }
-            #btnReturnAdmin:hover { background: #dc2626; }
-            
-            /* --- Content Layout Engine --- */
+            /* Totals */
+            .stats-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; }
+            .stat-card, .card, .main-chart-container, .dashboard-card-table { min-width: 0; padding: 22px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow); }
+            .stat-card { display: flex; flex-direction: column; }
+            .stat-card .label { min-height: 3em; line-height: 1.5; color: var(--text-secondary); font-size: 0.9375rem; font-weight: 600; }
+            .stat-card h3 { font-size: 2.25rem; line-height: 1.2; font-variant-numeric: tabular-nums; }
+            .stat-card[data-target] { cursor: pointer; transition: border-color 0.15s ease, background-color 0.15s ease; }
+            .stat-card[data-target]:hover { border-color: var(--psa-blue); background: var(--surface-soft); }
+            .stat-link { display: inline-flex; align-items: center; gap: 4px; margin-top: 10px; color: var(--psa-blue); font-size: 0.875rem; font-weight: 600; }
+            .trend { color: var(--text-secondary); font-size: 0.8125rem; }
 
-            .main-content { flex: 1; overflow-y: auto; padding: 2rem; position: relative; }
-            .section { display: none; animation: fadeIn 0.4s ease-out; }
-            .section.active { display: block; }
-            @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+            /* Charts */
+            .main-chart-header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; margin-bottom: 14px; }
+            .main-chart-header h2, .card-header h3 { color: var(--psa-blue-dark); font-size: 1.0625rem; line-height: 1.35; }
+            .main-chart-canvas { position: relative; height: 360px; }
+            .bottom-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+            .bottom-cards .card { display: flex; flex-direction: column; height: 370px; }
+            .bottom-cards .card:last-child { grid-column: 1 / -1; }
+            .card-header { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; margin: -6px -8px 12px 0; }
+            .card-header h3 { display: flex; flex: 1 1 calc(100% - 60px); gap: 8px; }
+            .card-header h3 i { flex-shrink: 0; margin-top: 2px; font-size: 1.125rem; }
+            .chart-export-btn { display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--psa-blue); font-size: 1.375rem; }
+            .chart-export-btn:hover { background: var(--psa-blue-soft); }
+            .chart-container { position: relative; flex: 1; min-height: 0; }
 
-            /* --- Header Configuration --- */
+            /* Yearly table */
+            .table-scroll { overflow-x: auto; }
+            .table-scroll table { width: 100%; border-collapse: collapse; font-size: 0.9375rem; text-align: left; font-variant-numeric: tabular-nums; }
+            .table-scroll th, .table-scroll td { padding: 10px 14px; border-bottom: 1px solid var(--border); }
+            .table-scroll th { background: var(--psa-blue-soft); color: var(--psa-blue-dark); font-size: 0.875rem; }
+            .table-scroll .numeric { text-align: right; }
+            .table-scroll tbody tr:hover { background: var(--surface-soft); }
+            .row-total td { border-bottom: 0; background: var(--surface-soft); font-weight: 700; }
 
-            .dashboard-header {margin-bottom: 1.5rem;display: flex;justify-content: space-between;align-items: center;background: #134299; padding: 1.25rem 2rem;border-radius: 16px;backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, 0.5); width: 100%; box-shadow: var(--shadow);}
-            .dashboard-header h1 { color: #ffffff; margin: 0; font-size: 30px; font-weight: 700; letter-spacing: -0.5px; justify-content: left; display: flex; align-items: left; gap: 12px; }
-            .eyebrow { color: var(--primary); font-size: 1rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.75px; display: block; margin-bottom: 2px;  justify-content: left; display: flex; align-items: left; gap: 12px; }
+            /* No live data */
+            .stale-badge { padding: 1px 8px; border-radius: 6px; background: var(--psa-gold-soft); color: var(--psa-gold-dark); font-size: 0.8125rem; font-weight: 600; }
+            .stat-card .stale-badge { align-self: flex-start; margin-top: 6px; }
+            .stat-card.stale h3 { color: var(--text-secondary); }
 
-            /* --- Floating Structural Clock --- */
+            /* Dialogs */
+            .modal-overlay { position: fixed; inset: 0; z-index: 9999; display: none; place-items: center; padding: 16px; overflow-y: auto; background: rgba(15, 26, 45, 0.62); }
+            .modal-overlay.open { display: grid; }
+            .modal-card { width: 100%; max-width: 500px; padding: 24px; border-radius: var(--radius-lg); background: var(--surface); box-shadow: 0 24px 60px rgba(15, 26, 45, 0.3); }
+            .modal-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+            .modal-title { color: var(--psa-blue-dark); font-size: 1.25rem; line-height: 1.3; }
+            .modal-close { flex: 0 0 44px; height: 44px; margin: -8px -10px -8px 0; border: 0; border-radius: 50%; background: transparent; color: var(--text-secondary); font-size: 1.5rem; line-height: 1; }
+            .modal-close:hover { background: var(--surface-soft); color: var(--text-primary); }
+            .modal-body { margin-top: 8px; color: var(--text-secondary); }
+            .modal-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+            .modal-btn { min-height: 44px; padding: 0 18px; border: 1px solid var(--psa-blue); border-radius: var(--radius-sm); background: var(--psa-blue); color: #ffffff; font-weight: 600; }
+            .modal-btn:hover:not(:disabled) { background: var(--psa-blue-dark); }
+            .modal-btn.btn-cancel { border-color: var(--control-border); background: var(--surface); color: var(--text-primary); }
+            .modal-btn.btn-cancel:hover:not(:disabled) { background: var(--surface-soft); }
+            .export-range-form { display: grid; gap: 16px; margin-top: 16px; }
+            .export-range-form .modal-actions { margin-top: 4px; }
+            .export-range-field { display: grid; gap: 6px; font-size: 0.875rem; font-weight: 600; }
+            .export-range-field input, .export-range-field select { width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--control-border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text-primary); font-size: 1rem; font-weight: 400; }
+            .export-range-error { color: var(--psa-red); font-size: 0.875rem; font-weight: 600; }
 
-            .home-dashboard-clock {display: flex; flex-direction: column; align-items: flex-end; justify-content: left; font-weight: 600;color: #1e293b;background: rgba(255, 255, 255, 0.9); border-radius: 14px; padding: 0.75rem 1.25rem; box-shadow: var(--shadow); }
-            .home-dashboard-clock .clock-display { font-size: 1.5rem; font-weight: 700; color: #0f172a; }
-            .home-dashboard-clock .date-display { font-size: 0.9rem; color: #64748b; font-weight: 500; }
-
-            /* --- Analytics Snap Cards --- */
-
-            .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1.25rem; margin-bottom: 1.5rem; }
-            .stat-card { background: var(--white); padding: 1.5rem;  border-radius: 14px;  box-shadow: var(--shadow); border-left: 6px solid #1aa2e0; transition: var(--transition); position: relative;}
-            .stat-card[onclick] { cursor: pointer; }
-            .stat-card:hover { box-shadow: 0 10px 20px rgba(0, 0, 0, 0.12); transform: translateY(-4px); border-left-color: var(--primary); }
-            .stat-card .label { color: #475569; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.5px; font-weight: 600; }
-            .stat-card h3 { margin: 0.25rem 0; font-size: 2.2rem; color: #0f172a; font-weight: 700; }
-            .trend { font-size: 0.85rem; font-weight: 500; color: #64748b; }
-
-            /* --- Graphics Components Space --- */
-
-            .main-chart-container { background: var(--main_chart-color); padding: 2.5rem; border-radius: 16px; box-shadow: var(--shadow); margin-bottom: 1.5rem; min-height: 340px; max-height: 500px; display: flex; flex-direction: column; }
-            .main-chart-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; margin-bottom: 1rem; }
-            .main-chart-container h2 { font-size: 1.25rem; margin: 0; color: #0f172a; }
-            .main-chart-container canvas { flex-grow: 1; width: 100% !important; height: calc(100% - 40px) !important; }
-
-            .bottom-cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1.5rem; margin-top: 1.5rem; width: 100%; }
-            .bottom-cards .card { background: var(--white); border-radius: 16px; padding: 1.5rem; box-shadow: var(--shadow); display: flex; flex-direction: column; height: 380px;  position: relative;}
-            .card-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 1rem; }
-            .card-header h3 { margin: 0; font-size: 1.1rem; color: #0f172a; display: flex; align-items: center; gap: 8px; }
-            .chart-export-btn { background: none; border: none; cursor: pointer; color: #2e70ff; font-size: 1.2rem; padding: 4px; border-radius: 6px; transition: var(--transition); display: flex; align-items: center; justify-content: center; }
-            .chart-export-btn:hover { background: rgba(46, 112, 255, 0.1); color: #0056b3; transform: scale(1.1); }
-            .chart-export-btn i { pointer-events: none; }
-            .chart-container.compact { flex-grow: 1; width: 100%; height: calc(100% - 40px); position: relative; }
-            .chart-container.compact canvas { width: 100% !important; height: 100% !important; }
-
-            /* --- Hero Landing Presenter --- */
-
-            .hero-card { background: var(--white); padding: 3.5rem 2rem; border-radius: 18px; box-shadow: var(--shadow); text-align: center; max-width: 650px; margin: 4rem auto; border: 1px solid rgba(255, 255, 255, 0.4);}
-            .hero-card h1 { margin-bottom: 0.5rem; font-size: 2.2rem; color: #0f172a; font-weight: 800; }
-            .hero-card p { margin-bottom: 2rem; color: #475569; font-size: 1.2rem; }
-            
-            .primary-btn { background: var(--primary); color: white; border: none; padding: 0.85rem 2rem; border-radius: 10px; font-size: 1rem; font-weight: 600; cursor: pointer; transition: var(--transition); box-shadow: 0 4px 12px rgba(13, 109, 253, 0.738);}
-            .primary-btn:hover { background: var(--primary-hover); transform: translateY(-2px); box-shadow: 0 6px 16px rgba(13, 109, 253, 0.697); }
-
-            /* --- Analytics Data Tables Grid View --- */
-
-            .summary-tables-container { display: flex; flex-direction: column; gap: 2rem; margin-top: 10px; }
-            .analytics-actions { display: flex; justify-content: flex-end; margin-bottom: -0.5rem; }
-            .dashboard-header-actions { display: flex; align-items: center; justify-content: flex-end; gap: 0.75rem; flex-wrap: wrap; }
-            .excel-export-btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; min-height: 44px; padding: 0.72rem 1rem; border: 1px solid rgba(255,255,255,0.35); border-radius: 10px; background: #16a34a; color: #ffffff; font-size: 0.9rem; font-weight: 700; cursor: pointer; transition: var(--transition); box-shadow: 0 4px 12px rgba(22, 163, 74, 0.25); white-space: nowrap; }
-            .excel-export-btn:hover { background: #15803d; transform: translateY(-2px); box-shadow: 0 6px 16px rgba(22, 163, 74, 0.32); }
-            .excel-export-btn:disabled { background: #94a3b8; cursor: not-allowed; transform: none; box-shadow: none; }
-            .excel-export-btn i { font-size: 1.2rem; }
-            .service-summary-group { display: flex; flex-direction: column; gap: 1rem; }
-            
-            .summary-group-header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; background: rgba(255,255,255,0.5); padding: 0.75rem 1rem; border-radius: 12px; }
-            .summary-group-header h3 { color: #0f172a; font-size: 1.15rem; font-weight: 700; display: flex; align-items: center; gap: 8px; margin: 0; }
-            .summary-controls { display: flex; align-items: center; gap: 0.5rem; }
-            .summary-controls label { font-size: 0.85rem; color: #475569; font-weight: 600; }
-            
-            .summary-date-select { padding: 0.45rem 1rem; border-radius: 20px; border: 1px solid #cbd5e1; background: #ffffff; color: #0f172a; font-size: 0.85rem; font-weight: 500; outline: none;}
-
-            .tables-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 1.5rem; }
-            .table-card { background: #ffffff; border-radius: 14px; padding: 1.25rem; box-shadow: var(--shadow); border: 1px solid #f1f5f9; }
-            .table-card h4 { margin-bottom: 6px; color: #0f172a; font-size: 1rem; font-weight: 700; }
-            .table-meta { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; color: #64748b; font-size: 0.8rem; }
-            
-            .summary-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 0.9rem; }
-            .summary-table th, .summary-table td { padding: 10px 12px; border-bottom: 1px solid #e2e8f0; }
-            .summary-table th { background-color: #f8fafc; color: #475569; font-weight: 600; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.5px; }
-            .summary-table td { color: #334155; font-weight: 500; }
-
-            /* Grid style for yearly attendance breakdown */
-            .stats-grid.dashboard-card-table table { width: 100%; border-collapse: collapse; border: 1px solid #e2e8f0; }
-            .stats-grid.dashboard-card-table th, .stats-grid.dashboard-card-table td { border: 1px solid #e2e8f0; padding: 8px; }
-            .stats-grid.dashboard-card-table th { background-color: #f8fafc; color: #475569; font-weight: 600; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.5px; }
-            .stats-grid.dashboard-card-table td { color: #334155; font-weight: 500; }
-            .stats-grid.dashboard-card-table th.numeric, .stats-grid.dashboard-card-table td.numeric { text-align: center; }
-            
-            .row-total { font-weight: 700; background-color: #f8fafc; }
-            .row-total td { border-bottom: 2px solid #cbd5e1; color: #0f172a !important; font-weight: 700; }
-            .btn-graph-link { border: 1px solid rgba(13, 110, 253, 0.2); background: #eff6ff; color: var(--primary); padding: 5px 12px;  border-radius: 20px; cursor: pointer; font-weight: 600; font-size: 0.75rem; transition: var(--transition);}
-            .btn-graph-link:hover { background: var(--primary); color: white; }
-            .status-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
-            .status-dot.waiting { background-color: #eab308; }
-            .status-dot.serving { background-color: #3b82f6; }
-            .status-dot.completed { background-color: #22c55e; }
-            .status-dot.terminated { background-color: #ef4444; }
-
-            /* --- Stream Timeout / Stale State Styles --- */
-            .stale-badge { display: inline-flex; align-items: center; gap: 5px; font-size: 0.75rem; font-weight: 600; color: #92400e; background: #fef3c7; border: 1px solid #fcd34d; border-radius: 20px; padding: 2px 9px; margin-left: 6px; vertical-align: middle; animation: stalePulse 2.5s ease-in-out infinite; }
-            .stale-badge::before { content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #f59e0b; flex-shrink: 0; }
-            @keyframes stalePulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.65; } }
-            .stream-error { color: #94a3b8 !important; font-style: italic; }
-            .stat-card.stale { border-left-color: #f59e0b !important; }
-            .stat-card.stale h3 { color: #78716c; }
-
-            /* --- Modals --- */
-
-            .modal-overlay { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(15, 23, 42, 0.4); backdrop-filter: blur(4px); z-index: 9999; padding: 1.5rem;}
-            .modal-overlay.open { display: flex;  }
-            .modal-card { background: #ffffff; border-radius: 16px; width: 100%; max-width: 480px; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.1), 0 10px 10px -5px rgba(0,0,0,0.04); padding: 1.5rem; text-align: left; border: 1px solid #f1f5f9;}
-            .modal-header { display: flex; align-items: center; justify-content: space-between; }
-            .modal-title { margin: 0; font-size: 1.2rem; font-weight: 700; color: #0f172a; }
-            .modal-close { background: none; border: none; cursor: pointer; font-size: 1.1rem; color: #94a3b8; }
-            .modal-body { margin-top: 1rem; color: #475569; font-size: 0.95rem; line-height: 1.5; }
-            .modal-actions { display: flex; gap: 0.75rem; justify-content: flex-end; margin-top: 1.5rem; }
-            .modal-btn { padding: 0.55rem 1.25rem; border-radius: 8px; border: none; cursor: pointer; font-weight: 600; font-size: 0.9rem; transition: var(--transition); }
-            .btn-cancel { background: #f1f5f9; color: #475569; }
-            .export-range-card { max-width: 520px; }
-            .export-range-form { display: grid; gap: 1rem; margin-top: 1rem; }
-            .export-range-field { display: grid; gap: 0.4rem; color: #334155; font-size: 0.9rem; font-weight: 600; }
-            .export-range-field[hidden] { display: none; }
-            .export-range-field input, .export-range-field select { width: 100%; min-height: 42px; padding: 0.55rem 0.7rem; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: #0f172a; font: inherit; }
-            .export-range-error { margin: 0; color: #b91c1c; font-size: 0.9rem; }
-            .btn-cancel:hover { background: #e2e8f0; }
-            .btn-confirm { background: var(--primary); color: #ffffff; }
-            .btn-confirm:hover { background: var(--primary-hover); }
-
-            /* --- Dashboard Customization --- */
-
-            .dashboard-card { background: var(--white); border-radius: 16px; padding: 1.5rem; box-shadow: var(--shadow); border: 1px solid #f1f5f9; display: flex; flex-direction: column; }    
-            .dashboard-overlay { background: var(--white); border-radius: 16px; padding: 1.5rem; box-shadow: var(--shadow); border: 1px solid #f1f5f9; display: flex; flex-direction: column; position: absolute; top: 20px; left: 20px; right: 20px; bottom: 20px; z-index: 10; opacity: 0.95; backdrop-filter: blur(8px); }
-            .dashboard-card-table { background: var(--white); border-radius: 16px; padding: 1.5rem; box-shadow: var(--shadow); border: 1px solid #f1f5f9; display: flex; flex-direction: column; }    
-
-            /* --- Responsive Queries --- */
-            
-            @media (max-width: 1100px) { .bottom-cards { grid-template-columns: 1fr; } .bottom-cards .card { height: 360px; }}
+            @media (max-width: 1200px) { .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+            @media (max-width: 1000px) { .bottom-cards { grid-template-columns: minmax(0, 1fr); } }
             @media (max-width: 768px) {
-                .sidebar.expanded { width: 70px; }
-                .sidebar.expanded .nav-text { display: none; }
-                .sidebar.expanded .menu-label { display: none; }
-                .dashboard-header { flex-direction: column; align-items: flex-start; gap: 1rem; padding: 1rem; }
-                .dashboard-header-actions { width: 100%; justify-content: flex-start; }
-                .home-dashboard-clock { width: 100%; align-items: flex-start; }
-                .main-content { padding: 1rem; }
-                .hero-card { padding: 2rem 1rem; margin: 2rem auto; }
-                .tables-grid { grid-template-columns: 1fr; }
+                .dashboard { padding-left: 56px; }
+                .sidebar { position: fixed; inset: 0 auto 0 0; z-index: 100; width: 56px; padding: 12px 4px; }
+                .dashboard-header { position: static; flex-wrap: wrap; padding: 12px 16px; }
+                .dashboard-header-actions { width: 100%; justify-content: space-between; }
+                .section > :not(.dashboard-header) { padding: 0 16px; }
+                .stat-card, .card, .main-chart-container, .dashboard-card-table { padding: 16px; }
+                .main-chart-canvas { height: 280px; }
             }
-
+            @media (max-width: 520px) { .dashboard-header-actions { flex-wrap: wrap; gap: 10px; } .home-dashboard-clock { order: -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; width: 100%; } .stat-card .label { min-height: 0; } .stats-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; } }
+            @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
         </style>
 
     </head>
@@ -227,43 +155,44 @@
         <div class="dashboard">
             <nav class="sidebar" id="sidebar">
                 <div class="sidebar-header">
-                    <div class="toggle-btn" id="toggleBtn">
+                    <button type="button" class="toggle-btn" id="toggleBtn" title="Show or hide menu labels">
                         <i class="bx bx-menu"></i>
                         <span class="menu-label">PSA Statistics</span>
-                    </div> 
+                    </button> 
                 </div>
 
                 <div class="sidebar-menu">
-                    <div class="sidebar-icon" data-section="dashboard" tabindex="0" role="button" aria-label="General Dashboard">
+                    <button type="button" class="sidebar-icon active" aria-current="page" data-section="dashboard" title="General Dashboard">
                         <i class="bx bx-grid-alt"></i>
                         <span class="nav-text">General Dashboard</span>
-                    </div>
-                    <div class="sidebar-icon" data-section="natid" tabindex="0" role="button" aria-label="National ID / Philsys Analytics">
+                    </button>
+                    <button type="button" class="sidebar-icon" data-section="natid" title="National ID / Philsys">
                         <i class="bx bx-id-card"></i>
                         <span class="nav-text">National ID / Philsys</span>
-                    </div>
-                    <div class="sidebar-icon" data-section="civil" tabindex="0" role="button" aria-label="Civil Registration Analytics">
+                    </button>
+                    <button type="button" class="sidebar-icon" data-section="civil" title="Civil Registration">
                         <i class="bx bx-file-blank"></i>
                         <span class="nav-text">Civil Registration</span>
-                    </div>
-                    <div class="sidebar-icon" id="btnReturnAdmin" tabindex="0" role="button" aria-label="Return to Administration" style="margin-top: auto; border-top: 1px solid rgba(255,255,255,0.15); padding-top: 15px;">
+                    </button>
+                    <button type="button" class="sidebar-icon" id="btnReturnAdmin" title="Return to Admin">
                         <i class="bx bx-arrow-back"></i>
                         <span class="nav-text">Return to Admin</span>
-                    </div>
+                    </button>
                 </div>
             </nav>
+            <script>if (window.innerWidth >= 1024) document.getElementById('sidebar').classList.add('expanded');</script>
 
             <main class="main-content">
                 <section id="dashboardSection" class="section active">
-                    <header class="dashboard-header current-section">
+                    <header class="dashboard-header">
                         <div>
-                            <span class="eyebrow">PSA Realtime Analytics</span>
                             <h1>Operations Overview</h1>
+                            <p class="header-subtitle">PSA Realtime Analytics</p>
                         </div>
                         <div class="dashboard-header-actions">
                             <button type="button" class="excel-export-btn" id="btnExportAnalyticsSnapshot" title="Download dashboard data as Excel">
                                 <i class='bx bx-spreadsheet'></i>
-                                <span>Excel</span>
+                                <span>Export to Excel</span>
                             </button>
                             <div class="home-dashboard-clock">
                                 <div class="clock-display" id="realtime-clock-dash">00:00:00 PM</div>
@@ -275,43 +204,44 @@
 
                     
                     <div class="stats-grid">
-                        <div class="stat-card" onclick="switchSection('natid')">
+                        <div class="stat-card" data-target="natid" role="button" tabindex="0">
                             <span class="label">National ID Transactions Today</span>
                             <h3 id="national-transactions-count">0</h3>
-                            <span class="trend" id="national-transactions-timestamp">Synchronizing stream...</span>
+                            <span class="trend" id="national-transactions-timestamp">Loading...</span>
+                            <span class="stat-link">View details <i class='bx bx-chevron-right'></i></span>
                         </div>
-                        <div class="stat-card" onclick="switchSection('civil')">
+                        <div class="stat-card" data-target="civil" role="button" tabindex="0">
                             <span class="label">Civil Registration Today</span>
                             <h3 id="civil-transactions-count">0</h3>
-                            <span class="trend" id="civil-transactions-timestamp">Synchronizing stream...</span>
+                            <span class="trend" id="civil-transactions-timestamp">Loading...</span>
+                            <span class="stat-link">View details <i class='bx bx-chevron-right'></i></span>
                         </div>
                         <div class="stat-card">
                             <span class="label">Customers Served Today</span>
                             <h3 id="total-attendance-count">0</h3>
-                            <span class="trend" id="total-attendance-timestamp">Synchronizing stream...</span>
+                            <span class="trend" id="total-attendance-timestamp">Loading...</span>
                         </div>
                         <div class="stat-card">
                             <span class="label">Overall Transactions (All Time)</span>
                             <h3 id="all-time-transactions-count">0</h3>
-                            <span class="trend" id="all-time-transactions-timestamp">Synchronizing stream...</span>
+                            <span class="trend" id="all-time-transactions-timestamp">Loading...</span>
                         </div>
                     </div>
 
-                    <div>
-                        <div class="main-chart-container">
+                        <div><div class="main-chart-container">
                             <div class="main-chart-header">
                                 <h2>Monthly Transactions by Department <span class="chart-year"></span></h2>
-                                <span class="trend chart-timestamp" id="mainchart-timestamp">Synchronizing stream...</span>
+                                <span class="trend chart-timestamp" id="mainchart-timestamp">Loading...</span>
                             </div>
-                            <canvas id="mainChart"></canvas>
-                        </div>
+                            <div class="main-chart-canvas"><canvas id="mainChart"></canvas></div>
+                        </div></div>
 
-                        <div class="stats-grid dashboard-card-table">
+                        <div><div class="dashboard-card-table">
                             <header class="card-header">
-                                <h3><i class='bx bx-table'></i> Yearly Transaction Breakdown</h3>
-                                <span class="trend" id="attendance-breakdown-timestamp">Synchronizing stream...</span>
+                                <h3><i class='bx bx-table'></i>Yearly Transaction Breakdown</h3>
+                                <span class="trend" id="attendance-breakdown-timestamp">Loading...</span>
                             </header>
-                            <table style="width: 100%; border-collapse: collapse;">
+                            <div class="table-scroll"><table>
                                 <thead>
                                     <tr>
                                         <th>Month</th>
@@ -322,21 +252,20 @@
                                 </thead>
                                 <tbody id="attendanceTableBody">
                                 </tbody>
-                            </table>
-                        </div>
-                    </div>
+                            </table></div>
+                        </div></div>
                 </section>
 
                 <section id="natidSection" class="section">
                     <header class="dashboard-header">
                         <div>
-                            <span class="eyebrow">PSA - National ID Registry</span>
                             <h1>Philsys Analytics</h1>
+                            <p class="header-subtitle">PSA - National ID Registry</p>
                         </div>
                         <div class="dashboard-header-actions">
                             <button type="button" class="excel-export-btn" id="btnExportPhilsysAnalytics" title="Download Philsys analytics as Excel">
                                 <i class='bx bx-spreadsheet'></i>
-                                <span>Excel</span>
+                                <span>Export to Excel</span>
                             </button>
                             <div class="home-dashboard-clock">
                                 <div class="clock-display" id="realtime-clock-nat">00:00:00 PM</div>
@@ -349,11 +278,11 @@
 
                         <div class="card">
                             <div class="card-header">
-                                <h3><i class='bx bx-user-voice'></i> Daily Client Category Processing</h3>
-                                <button class="chart-export-btn" onclick="exportChartPNG('orderChart', 'NID_Daily_Category')" title="Download chart as PNG">
+                                <h3><i class='bx bx-user-voice'></i>Daily Client Category Processing</h3>
+                                <button class="chart-export-btn" onclick="exportChartPNG('orderChart', 'NID_Daily_Category')" title="Download chart as PNG" aria-label="Download chart as PNG">
                                     <i class='bx bx-download'></i>
                                 </button>
-                                <span class="trend nid-category-timestamp">Synchronizing...</span>
+                                <span class="trend nid-category-timestamp">Loading...</span>
                             </div>
                             <div class="chart-container compact">
                                 <canvas id="orderChart"></canvas>
@@ -362,10 +291,10 @@
                         <div class="card">
                             <div class="card-header">
                                 <h3><i class='bx bx-pie-chart-alt-2'></i>Daily Completed and Terminated Transactions</h3>
-                                <button class="chart-export-btn" onclick="exportChartPNG('ticketStatusChart', 'NID_Daily_Status')" title="Download chart as PNG">
+                                <button class="chart-export-btn" onclick="exportChartPNG('ticketStatusChart', 'NID_Daily_Status')" title="Download chart as PNG" aria-label="Download chart as PNG">
                                     <i class='bx bx-download'></i>
                                 </button>
-                                <span class="trend nid-status-timestamp">Synchronizing...</span>                        
+                                <span class="trend nid-status-timestamp">Loading...</span>                        
                             </div>
                             <div class="chart-container compact">
                                 <canvas id="ticketStatusChart"></canvas>
@@ -375,10 +304,10 @@
                         <div class="card">
                             <div class="card-header">
                                 <h3><i class='bx bx-user-voice'></i>Weekly Client Category Processing</h3>
-                                <button class="chart-export-btn" onclick="exportChartPNG('orderChartWeekly', 'NID_Weekly_Category')" title="Download chart as PNG">
+                                <button class="chart-export-btn" onclick="exportChartPNG('orderChartWeekly', 'NID_Weekly_Category')" title="Download chart as PNG" aria-label="Download chart as PNG">
                                     <i class='bx bx-download'></i>
                                 </button>
-                                <span class="trend nid-category-timestamp">Synchronizing...</span>
+                                <span class="trend nid-category-timestamp">Loading...</span>
                             </div>
                             <div class="chart-container compact">
                                 <canvas id="orderChartWeekly"></canvas>
@@ -387,10 +316,10 @@
                         <div class="card">
                             <div class="card-header">
                                 <h3><i class='bx bx-pie-chart-alt-2'></i>Weekly Completed and Terminated Transactions</h3>
-                                <button class="chart-export-btn" onclick="exportChartPNG('ticketStatusChartWeekly', 'NID_Weekly_Status')" title="Download chart as PNG">
+                                <button class="chart-export-btn" onclick="exportChartPNG('ticketStatusChartWeekly', 'NID_Weekly_Status')" title="Download chart as PNG" aria-label="Download chart as PNG">
                                     <i class='bx bx-download'></i>
                                 </button>
-                                <span class="trend nid-status-timestamp">Synchronizing...</span>                        
+                                <span class="trend nid-status-timestamp">Loading...</span>                        
                             </div>
                             <div class="chart-container compact">
                                 <canvas id="ticketStatusChartWeekly"></canvas>
@@ -400,10 +329,10 @@
                         <div class="card">
                             <div class="card-header">
                                 <h3><i class='bx bx-user-voice'></i>Monthly Client Category Processing</h3>
-                                <button class="chart-export-btn" onclick="exportChartPNG('orderChartMonthly', 'NID_Monthly_Category')" title="Download chart as PNG">
+                                <button class="chart-export-btn" onclick="exportChartPNG('orderChartMonthly', 'NID_Monthly_Category')" title="Download chart as PNG" aria-label="Download chart as PNG">
                                     <i class='bx bx-download'></i>
                                 </button>
-                                <span class="trend nid-category-timestamp">Synchronizing...</span>                        
+                                <span class="trend nid-category-timestamp">Loading...</span>                        
                             </div>
                             <div class="chart-container compact">
                                 <canvas id="orderChartMonthly"></canvas>
@@ -411,11 +340,11 @@
                         </div>
                         <div class="card">
                             <div class="card-header">
-                                <h3><i class='bx bx-pie-chart-alt-2'></i> Monthly Completed and Terminated Transactions</h3>
-                                <button class="chart-export-btn" onclick="exportChartPNG('ticketStatusChartMonthly', 'NID_Monthly_Status')" title="Download chart as PNG">
+                                <h3><i class='bx bx-pie-chart-alt-2'></i>Monthly Completed and Terminated Transactions</h3>
+                                <button class="chart-export-btn" onclick="exportChartPNG('ticketStatusChartMonthly', 'NID_Monthly_Status')" title="Download chart as PNG" aria-label="Download chart as PNG">
                                     <i class='bx bx-download'></i>
                                 </button>
-                                <span class="trend nid-status-timestamp">Synchronizing...</span>                        
+                                <span class="trend nid-status-timestamp">Loading...</span>                        
                             </div>
                             <div class="chart-container compact">
                                 <canvas id="ticketStatusChartMonthly"></canvas>
@@ -424,10 +353,10 @@
                         <div class="card">
                             <div class="card-header">
                                 <h3><i class='bx bx-line-chart'></i>Yearly Transactions by Client Category</h3>
-                                <button class="chart-export-btn" onclick="exportChartPNG('nidYearlyCategoryChart', 'NID_Yearly_Category')" title="Download chart as PNG">
+                                <button class="chart-export-btn" onclick="exportChartPNG('nidYearlyCategoryChart', 'NID_Yearly_Category')" title="Download chart as PNG" aria-label="Download chart as PNG">
                                     <i class='bx bx-download'></i>
                                 </button>
-                                <span class="trend nid-yearly-category-timestamp">Synchronizing...</span>
+                                <span class="trend nid-yearly-category-timestamp">Loading...</span>
                             </div>
                             <div class="chart-container compact">
                                 <canvas id="nidYearlyCategoryChart"></canvas>
@@ -440,13 +369,13 @@
                 <section id="civilSection" class="section">
                     <header class="dashboard-header">
                         <div>
-                            <span class="eyebrow">PSA - Civil Registration</span>
                             <h1>Civil Registration Analytics</h1>
+                            <p class="header-subtitle">PSA - Civil Registration</p>
                         </div>
                         <div class="dashboard-header-actions">
                             <button type="button" class="excel-export-btn" id="btnExportCivilAnalytics" title="Download Civil Registration analytics as Excel">
                                 <i class='bx bx-spreadsheet'></i>
-                                <span>Excel</span>
+                                <span>Export to Excel</span>
                             </button>
                             <div class="home-dashboard-clock">
                                 <div class="clock-display" id="realtime-clock-civil">00:00:00 PM</div>
@@ -459,11 +388,11 @@
 
                         <div class="card">
                             <div class="card-header">
-                                <h3><i class='bx bx-user-voice'></i> Daily Client Category Processing</h3>
-                                <button class="chart-export-btn" onclick="exportChartPNG('civilOrderChart', 'CIV_Daily_Category')" title="Download chart as PNG">
+                                <h3><i class='bx bx-user-voice'></i>Daily Client Category Processing</h3>
+                                <button class="chart-export-btn" onclick="exportChartPNG('civilOrderChart', 'CIV_Daily_Category')" title="Download chart as PNG" aria-label="Download chart as PNG">
                                     <i class='bx bx-download'></i>
                                 </button>
-                                <span class="trend civil-category-timestamp" id="civil-category-timestamp-daily">Synchronizing...</span>                        
+                                <span class="trend civil-category-timestamp" id="civil-category-timestamp-daily">Loading...</span>                        
                             </div>
                             <div class="chart-container compact">
                                 <canvas id="civilOrderChart"></canvas>
@@ -472,10 +401,10 @@
                         <div class="card">
                             <div class="card-header">
                                 <h3><i class='bx bx-pie-chart-alt-2'></i>Daily Completed and Terminated Transactions</h3>
-                                <button class="chart-export-btn" onclick="exportChartPNG('civilEarningsChart', 'CIV_Daily_Status')" title="Download chart as PNG">
+                                <button class="chart-export-btn" onclick="exportChartPNG('civilEarningsChart', 'CIV_Daily_Status')" title="Download chart as PNG" aria-label="Download chart as PNG">
                                     <i class='bx bx-download'></i>
                                 </button>
-                                <span class="trend civil-status-timestamp" id="civil-status-timestamp-daily">Synchronizing...</span>                        
+                                <span class="trend civil-status-timestamp" id="civil-status-timestamp-daily">Loading...</span>                        
                             </div>
                             <div class="chart-container compact">
                                 <canvas id="civilEarningsChart"></canvas>
@@ -485,10 +414,10 @@
                         <div class="card">
                             <div class="card-header">
                                 <h3><i class='bx bx-user-voice'></i>Weekly Client Category Processing</h3>
-                                <button class="chart-export-btn" onclick="exportChartPNG('civilOrderChartWeekly', 'CIV_Weekly_Category')" title="Download chart as PNG">
+                                <button class="chart-export-btn" onclick="exportChartPNG('civilOrderChartWeekly', 'CIV_Weekly_Category')" title="Download chart as PNG" aria-label="Download chart as PNG">
                                     <i class='bx bx-download'></i>
                                 </button>
-                                <span class="trend civil-category-timestamp" id="civil-category-timestamp-weekly">Synchronizing...</span>                        
+                                <span class="trend civil-category-timestamp" id="civil-category-timestamp-weekly">Loading...</span>                        
                             </div>
                             <div class="chart-container compact">
                                 <canvas id="civilOrderChartWeekly"></canvas>
@@ -497,10 +426,10 @@
                         <div class="card">
                             <div class="card-header">
                                 <h3><i class='bx bx-pie-chart-alt-2'></i>Weekly Completed and Terminated Transactions</h3>
-                                <button class="chart-export-btn" onclick="exportChartPNG('civilEarningsChartWeekly', 'CIV_Weekly_Status')" title="Download chart as PNG">
+                                <button class="chart-export-btn" onclick="exportChartPNG('civilEarningsChartWeekly', 'CIV_Weekly_Status')" title="Download chart as PNG" aria-label="Download chart as PNG">
                                     <i class='bx bx-download'></i>
                                 </button>
-                                <span class="trend civil-status-timestamp" id="civil-status-timestamp-weekly">Synchronizing...</span>                        
+                                <span class="trend civil-status-timestamp" id="civil-status-timestamp-weekly">Loading...</span>                        
                             </div>
                             <div class="chart-container compact">
                                 <canvas id="civilEarningsChartWeekly"></canvas>
@@ -510,10 +439,10 @@
                         <div class="card">
                             <div class="card-header">
                                 <h3><i class='bx bx-user-voice'></i>Monthly Client Category Processing</h3>
-                                <button class="chart-export-btn" onclick="exportChartPNG('civilOrderChartMonthly', 'CIV_Monthly_Category')" title="Download chart as PNG">
+                                <button class="chart-export-btn" onclick="exportChartPNG('civilOrderChartMonthly', 'CIV_Monthly_Category')" title="Download chart as PNG" aria-label="Download chart as PNG">
                                     <i class='bx bx-download'></i>
                                 </button>
-                                <span class="trend civil-category-timestamp" id="civil-category-timestamp-monthly">Synchronizing...</span>                        
+                                <span class="trend civil-category-timestamp" id="civil-category-timestamp-monthly">Loading...</span>                        
                             </div>
                             <div class="chart-container compact">
                                 <canvas id="civilOrderChartMonthly"></canvas>
@@ -521,23 +450,23 @@
                         </div>
                         <div class="card">
                             <div class="card-header">
-                                <h3><i class='bx bx-pie-chart-alt-2'></i> Monthly Completed and Terminated Transactions</h3>
-                                <button class="chart-export-btn" onclick="exportChartPNG('civilEarningsChartMonthly', 'CIV_Monthly_Status')" title="Download chart as PNG">
+                                <h3><i class='bx bx-pie-chart-alt-2'></i>Monthly Completed and Terminated Transactions</h3>
+                                <button class="chart-export-btn" onclick="exportChartPNG('civilEarningsChartMonthly', 'CIV_Monthly_Status')" title="Download chart as PNG" aria-label="Download chart as PNG">
                                     <i class='bx bx-download'></i>
                                 </button>
-                                <span class="trend civil-status-timestamp" id="civil-status-timestamp-monthly">Synchronizing...</span>                        
+                                <span class="trend civil-status-timestamp" id="civil-status-timestamp-monthly">Loading...</span>                        
                             </div>
-                            <div class="chart-container compact" style="position: center; align-items: center; justify-content: center;">
+                            <div class="chart-container compact">
                                 <canvas id="civilEarningsChartMonthly"></canvas>
                             </div>
                         </div>
                         <div class="card">
                             <div class="card-header">
                                 <h3><i class='bx bx-line-chart'></i>Yearly Transactions by Client Category</h3>
-                                <button class="chart-export-btn" onclick="exportChartPNG('civilYearlyCategoryChart', 'CIV_Yearly_Category')" title="Download chart as PNG">
+                                <button class="chart-export-btn" onclick="exportChartPNG('civilYearlyCategoryChart', 'CIV_Yearly_Category')" title="Download chart as PNG" aria-label="Download chart as PNG">
                                     <i class='bx bx-download'></i>
                                 </button>
-                                <span class="trend civil-yearly-category-timestamp">Synchronizing...</span>
+                                <span class="trend civil-yearly-category-timestamp">Loading...</span>
                             </div>
                             <div class="chart-container compact">
                                 <canvas id="civilYearlyCategoryChart"></canvas>
@@ -553,13 +482,13 @@
         <div id="return-confirm-modal" class="modal-overlay" aria-hidden="true">
             <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="return-modal-title">
                 <div class="modal-header">
-                    <h2 id="return-modal-title" class="modal-title">Return to Master Administration View</h2>
-                    <button class="modal-close" aria-label="Close Modal" onclick="document.getElementById('return-confirm-modal').classList.remove('open')">✕</button>
+                    <h2 id="return-modal-title" class="modal-title">Return to Admin Dashboard</h2>
+                    <button class="modal-close" aria-label="Close Modal" onclick="document.getElementById('return-confirm-modal').classList.remove('open')">&times;</button>
                 </div>
-                <div class="modal-body">Are you certain you want to exit the live monitoring screen statistics node? Your connection parameters to the data streaming pipelines will close safely.</div>
+                <div class="modal-body">Leave the statistics page and go back to the admin dashboard?</div>
                 <div class="modal-actions">
-                    <button id="return-cancel-btn" class="modal-btn btn-cancel">Cancel and Remain</button>
-                    <button id="return-confirm-btn" class="modal-btn btn-confirm">Confirm Exit</button>
+                    <button id="return-cancel-btn" class="modal-btn btn-cancel">Stay Here</button>
+                    <button id="return-confirm-btn" class="modal-btn btn-confirm">Return to Admin</button>
                 </div>
             </div>
         </div>
@@ -568,7 +497,7 @@
             <div class="modal-card export-range-card" role="dialog" aria-modal="true" aria-labelledby="analytics-export-title">
                 <div class="modal-header">
                     <h2 id="analytics-export-title" class="modal-title">Choose Export Period</h2>
-                    <button type="button" class="modal-close" id="analytics-export-close" aria-label="Close export period dialog">✕</button>
+                    <button type="button" class="modal-close" id="analytics-export-close" aria-label="Close export period dialog">&times;</button>
                 </div>
                 <p class="modal-body">Choose the period for the transaction log sheet. Archived and current logs are included.</p>
                 <form id="analytics-export-form" class="export-range-form">
@@ -630,6 +559,9 @@
                 followUp: 'Follow Up',
                 lcro: 'LCRO'
             })[getClientCategory(entry, department)];
+            fetch('/api/get-role', { method: 'POST' }).then(res => res.json()).then(({ role }) => {
+                if (role !== 'admin') window.location.href = '/login.html';
+            }).catch(error => console.error('Unable to check login:', error));
             window.socket = typeof io !== 'undefined' ? io() : { on: (event, callback) => { console.warn(`Socket server client missing offline mode active for target event handler: ${event}`); } };
 
             (function() {
@@ -672,7 +604,7 @@
                 }
 
                 function isStillSyncing(el) {
-                    return el.textContent.trim().startsWith('Synchronizing');
+                    return el.textContent.trim().startsWith('Loading');
                 }
 
                 function markStale() {
@@ -741,23 +673,19 @@
                 const toggleBtn = document.getElementById("toggleBtn");
 
                 if (toggleBtn && sidebar) {
-                    const toggleIcon = toggleBtn.querySelector("i");
                     toggleBtn.addEventListener("click", () => {
                         sidebar.classList.toggle("expanded");
-                        if (toggleIcon) {
-                            toggleIcon.classList.toggle("bx-menu");
-                            toggleIcon.classList.toggle("bx-menu-alt-right");
-                        }
                     });
                 }
 
                 const sidebarIcons = document.querySelectorAll(".sidebar-icon");
 
-                sidebarIcons.forEach(icon => {
-                    icon.addEventListener('keydown', (e) => {
+                document.querySelectorAll('.stat-card[data-target]').forEach(card => {
+                    card.addEventListener('click', () => switchSection(card.dataset.target));
+                    card.addEventListener('keydown', (e) => {
                         if (e.key === 'Enter' || e.key === ' ') {
                             e.preventDefault();
-                            icon.click();
+                            card.click();
                         }
                     });
                 });
@@ -765,13 +693,15 @@
 
                 const switchSection = (sectionName) => {
                     sidebarIcons.forEach(i => {
-                        i.classList.remove("active");
-                        if (i.dataset.section === sectionName) i.classList.add("active");
+                        const isCurrent = i.dataset.section === sectionName;
+                        i.classList.toggle("active", isCurrent);
+                        if (isCurrent) i.setAttribute("aria-current", "page"); else i.removeAttribute("aria-current");
                     });
 
                     sections.forEach(s => s.classList.remove("active"));
                     const target = document.getElementById(`${sectionName}Section`);
                     if (target) target.classList.add("active");
+                    document.querySelector(".main-content").scrollTop = 0;
 
                     if (sidebar && sidebar.classList.contains("expanded") && window.innerWidth < 768) {
                         sidebar.classList.remove("expanded");
@@ -795,7 +725,10 @@
                 const returnCancelBtn = document.getElementById('return-cancel-btn');
 
                 if (returnBtn && returnConfirmModal) {
-                    returnBtn.addEventListener("click", () => returnConfirmModal.classList.add('open'));
+                    returnBtn.addEventListener("click", () => {
+                        returnConfirmModal.classList.add('open');
+                        returnCancelBtn.focus();
+                    });
                 }
                 if (returnCancelBtn && returnConfirmModal) {
                     returnCancelBtn.addEventListener('click', () => returnConfirmModal.classList.remove('open'));
@@ -827,7 +760,6 @@
                     const body = document.getElementById('attendanceTableBody');
                     if (!body) return;
 
-                    const dotClasses = ['waiting', 'serving', 'completed', 'terminated'];
                     let totalNational = 0;
                     let totalCivil = 0;
 
@@ -837,10 +769,9 @@
                         totalNational += national;
                         totalCivil += civil;
                         const subtotal = national + civil;
-                        const dotClass = dotClasses[index % dotClasses.length];
                         return `
                             <tr>
-                                <td><span class="status-dot ${dotClass}"></span> ${label}</td>
+                                <td>${label}</td>
                                 <td class="numeric">${national}</td>
                                 <td class="numeric">${civil}</td>
                                 <td class="numeric">${subtotal}</td>
@@ -977,24 +908,41 @@
                     };
                 };
 
+                // Same meaning as on the public display: red is Priority. Lines use a darker gold to stay visible on white.
+                const chartColors = { blue: '#234b9b', darkBlue: '#193b7a', lightBlue: '#9aacc9', red: '#b52e39', gold: '#d6b32d', goldLine: '#a5850f', text: '#182230' };
+                Chart.defaults.font.family = "'Inter', 'Segoe UI', sans-serif";
+                Chart.defaults.font.size = 13;
+                Chart.defaults.color = '#526173';
+                Chart.defaults.borderColor = '#e3e9f0';
+                Chart.defaults.plugins.legend.labels.boxWidth = 10;
+                Chart.defaults.plugins.legend.labels.boxHeight = 10;
+
                 const categoryCenterPlugin = {
                     id: 'categoryCenter',
                     afterDraw(chart) {
-                        if (chart.config.type !== 'doughnut' || !chart.chartArea) return;
+                        if (!['doughnut', 'pie'].includes(chart.config.type) || !chart.chartArea) return;
                         const values = chart.data.datasets[0]?.data || [];
                         const total = values.reduce((sum, value) => sum + (Number(value) || 0), 0);
+                        if (total && chart.config.type === 'pie') return;
                         const { left, right, top, bottom } = chart.chartArea;
                         const x = (left + right) / 2;
                         const y = (top + bottom) / 2;
                         const { ctx } = chart;
                         ctx.save();
                         ctx.textAlign = 'center';
-                        ctx.fillStyle = '#0f172a';
-                        ctx.font = '700 20px Inter, sans-serif';
+                        if (!total) {
+                            ctx.fillStyle = '#526173';
+                            ctx.font = '500 14px Inter, sans-serif';
+                            ctx.fillText('No transactions yet', x, y);
+                            ctx.restore();
+                            return;
+                        }
+                        ctx.fillStyle = chartColors.text;
+                        ctx.font = '700 22px Inter, sans-serif';
                         ctx.fillText(new Intl.NumberFormat().format(total), x, y);
-                        ctx.fillStyle = '#64748b';
-                        ctx.font = '500 11px Inter, sans-serif';
-                        ctx.fillText('Total', x, y + 17);
+                        ctx.fillStyle = '#526173';
+                        ctx.font = '500 13px Inter, sans-serif';
+                        ctx.fillText('Total', x, y + 18);
                         ctx.restore();
                     }
                 };
@@ -1008,9 +956,9 @@
                         data: {
                             labels: [],
                             datasets: [
-                                { label: "Regular", data: [], borderColor: "#0d6efd", backgroundColor: "rgba(13, 110, 253, 0.08)", tension: 0.3 },
-                                { label: "Priority", data: [], borderColor: "#64748b", backgroundColor: "rgba(100, 116, 139, 0.08)", tension: 0.3 },
-                                { label: thirdCategory, data: [], borderColor: "#f59e0b", backgroundColor: "rgba(245, 158, 11, 0.08)", tension: 0.3 }
+                                { label: "Regular", data: [], borderColor: chartColors.blue, backgroundColor: chartColors.blue, tension: 0.3 },
+                                { label: "Priority", data: [], borderColor: chartColors.red, backgroundColor: chartColors.red, tension: 0.3 },
+                                { label: thirdCategory, data: [], borderColor: chartColors.goldLine, backgroundColor: chartColors.goldLine, tension: 0.3 }
                             ]
                         },
                         options: {
@@ -1021,7 +969,7 @@
                                 y: { beginAtZero: true, ticks: { precision: 0 } }
                             },
                             plugins: {
-                                legend: { position: 'bottom', labels: { font: { size: 11, weight: '600' } } },
+                                legend: { position: 'bottom', labels: { usePointStyle: true } },
                                 datalabels: { display: false }
                             }
                         }
@@ -1037,464 +985,72 @@
                         data: {
                             labels: monthLabels,
                             datasets: [
-                                { label: "National ID Service Desk", data: Array(monthLabels.length).fill(0), borderColor: "#0d6efd", backgroundColor: "rgba(13, 110, 253, 0.05)", tension: 0.35, fill: true },
-                                { label: "Civil Registration Registry", data: Array(monthLabels.length).fill(0), borderColor: "#f59e0b", backgroundColor: "rgba(245, 158, 11, 0.05)", tension: 0.35, fill: true }
+                                { label: "National ID / Philsys", data: Array(monthLabels.length).fill(0), borderColor: chartColors.blue, backgroundColor: chartColors.blue, tension: 0.35, cubicInterpolationMode: "monotone" },
+                                { label: "Civil Registration", data: Array(monthLabels.length).fill(0), borderColor: chartColors.goldLine, backgroundColor: chartColors.goldLine, tension: 0.35, cubicInterpolationMode: "monotone" }
                             ]
                         },
                         options: {
                             responsive: true,
                             maintainAspectRatio: false,
                             scales: {
-                                x: { ticks: { font: { size: 12, weight: '500' } }, grid: { display: false } },
-                                y: { ticks: { font: { size: 12 } }, beginAtZero: true }
+                                x: { grid: { display: false } },
+                                y: { beginAtZero: true, ticks: { precision: 0 } }
                             },
-                            plugins: { datalabels: { display: false }, legend: { labels: { font: { family: "'Inter', sans-serif", weight: '600' } } } }
+                            interaction: { mode: 'index', intersect: false },
+                            plugins: { datalabels: { display: false }, legend: { align: 'start', labels: { usePointStyle: true } } }
                         }
                     });
                 }
 
-                const ctxOrder = document.getElementById("orderChart");
-                let orderChart = null; 
-                if (ctxOrder) {
-                    orderChart = new Chart(ctxOrder.getContext("2d"), {
-                        type: "doughnut",
+                const createShareChart = (canvasId, type, labels, colors, datasetLabel, formatter) => {
+                    const canvas = document.getElementById(canvasId);
+                    if (!canvas) return null;
+                    return new Chart(canvas.getContext("2d"), {
+                        type,
                         data: {
-                            labels: ["Regular", "Priority", "Follow Up"],
-                            datasets: [{ label: "Tickets Issued Count", data: [0, 0, 0], backgroundColor: ["#0d6efd", "#64748b", "#f59e0b"], borderWidth: 2 }]
+                            labels,
+                            datasets: [{ label: datasetLabel, data: labels.map(() => 0), backgroundColor: colors, borderWidth: 2 }]
                         },
                         options: {
                             responsive: true,
                             maintainAspectRatio: false,
                             plugins: {
-                                legend: { position: 'right', labels: { font: { size: 11, weight: '600' }, padding: 12 } },
+                                legend: { position: 'right', labels: { usePointStyle: true, padding: 14 } },
                                 datalabels: {
-                                    color: '#ffffff',
-                                    formatter: value => value ? new Intl.NumberFormat().format(value) : '',
-                                    font: { weight: '700', size: 12 }
-                                }
-                            }
-                        }
-                    });
-                }
-
-                const statusCtx = document.getElementById('ticketStatusChart');
-                let myStatusChart = null;
-                 if (statusCtx) {
-                    myStatusChart = new Chart(statusCtx.getContext("2d"), {
-                        type: 'pie',
-                        data: {
-                            labels: ['Completed', 'Terminated'],
-                            datasets: [{
-                                data: [0, 0],
-                                backgroundColor: ['#22c55e', '#ef4444'],
-                                borderWidth: 2
-                            }]
-                        },
-                        options: {
-                            responsive: true,
-                            maintainAspectRatio: false,
-                            plugins: {
-                                legend: { position: 'right', labels: { font: { size: 11, weight: '600' }, padding: 12 } },
-                                datalabels: {
-                                    color: '#ffffff',
-                                    formatter: function(value, ctx) {
-                                        const data = ctx.chart.data.datasets[0].data || [];
-                                        const sum = data.reduce((a, b) => a + b, 0);
-                                        return value + ' (' + (sum ? (value / sum * 100).toFixed(1) : '0') + '%)';
-                                    },
-                                    font: { weight: '700', size: 12 }
+                                    color: ctx => [chartColors.gold, chartColors.lightBlue].includes(colors[ctx.dataIndex]) ? chartColors.text : '#ffffff',
+                                    formatter: (value, ctx) => value ? formatter(value, ctx.dataset.data) : '',
+                                    font: { weight: '700', size: 13 }, ...(type === 'pie' && { anchor: 'end', align: 'start', offset: 6 }),
+                                    textAlign: 'center'
                                 },
                                 tooltip: {
-                                    callbacks: {
-                                        label: function(context) {
-                                            const value = context.raw;
-                                            const data = context.dataset.data || [];
-                                            const sum = data.reduce((a, b) => a + b, 0);
-                                            const pct = sum ? ((value / sum * 100).toFixed(1)) : '0';
-                                            return context.label + ': ' + value + ' (' + pct + '%)';
-                                        }
-                                    }
+                                    callbacks: { label: ctx => `${ctx.label}: ${withPercent(ctx.raw, ctx.dataset.data)}` }
                                 }
                             }
                         }
                     });
-                }
+                };
+                const withPercent = (value, data) => {
+                    const sum = data.reduce((a, b) => a + b, 0);
+                    return `${value} (${sum ? (value / sum * 100).toFixed(1) : '0'}%)`;
+                };
+                const createCategoryChart = (canvasId, thirdCategory, datasetLabel) => createShareChart(canvasId, 'doughnut',
+                    ['Regular', 'Priority', thirdCategory], [chartColors.blue, chartColors.red, chartColors.gold],
+                    datasetLabel, value => new Intl.NumberFormat().format(value));
+                const createStatusChart = canvasId => createShareChart(canvasId, 'pie',
+                    ['Completed', 'Terminated'], [chartColors.darkBlue, chartColors.lightBlue], undefined, (value, data) => withPercent(value, data).replace(' ', '\n'));
 
-                const ctxOrderWeekly = document.getElementById("orderChartWeekly");
-                let orderChartWeekly = null; 
-                if (ctxOrderWeekly) {
-                    orderChartWeekly = new Chart(ctxOrderWeekly.getContext("2d"), {
-                        type: "doughnut",
-                        data: {
-                            labels: ["Regular", "Priority", "Follow Up"],
-                            datasets: [{ label: "Tickets Issued Count", data: [0, 0, 0], backgroundColor: ["#0d6efd", "#64748b", "#f59e0b"], borderWidth: 2 }]
-                        },
-                        options: {
-                            responsive: true,
-                            maintainAspectRatio: false,
-                            plugins: {
-                                legend: { position: 'right', labels: { font: { size: 11, weight: '600' }, padding: 12 } },
-                                datalabels: {
-                                    color: '#ffffff',
-                                    formatter: value => value ? new Intl.NumberFormat().format(value) : '',
-                                    font: { weight: '700', size: 12 }
-                                }
-                            }
-                        }
-                    });
-                }
-
-                const statusCtxWeekly = document.getElementById('ticketStatusChartWeekly');
-                let myStatusChartWeekly = null;
-                 if (statusCtxWeekly) {
-                    myStatusChartWeekly = new Chart(statusCtxWeekly.getContext("2d"), {
-                        type: 'pie',
-                        data: {
-                            labels: ['Completed', 'Terminated'],
-                            datasets: [{
-                                data: [0, 0],
-                                backgroundColor: ['#22c55e', '#ef4444'],
-                                borderWidth: 2
-                            }]
-                        },
-                        options: {
-                            responsive: true,
-                            maintainAspectRatio: false,
-                            plugins: {
-                                legend: { position: 'right', labels: { font: { size: 11, weight: '600' }, padding: 12 } },
-                                datalabels: {
-                                    color: '#ffffff',
-                                    formatter: function(value, ctx) {
-                                        const data = ctx.chart.data.datasets[0].data || [];
-                                        const sum = data.reduce((a, b) => a + b, 0);
-                                        return value + ' (' + (sum ? (value / sum * 100).toFixed(1) : '0') + '%)';
-                                    },
-                                    font: { weight: '700', size: 12 }
-                                },
-                                tooltip: {
-                                    callbacks: {
-                                        label: function(context) {
-                                            const value = context.raw;
-                                            const data = context.dataset.data || [];
-                                            const sum = data.reduce((a, b) => a + b, 0);
-                                            const pct = sum ? ((value / sum * 100).toFixed(1)) : '0';
-                                            return context.label + ': ' + value + ' (' + pct + '%)';
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    });
-                }
-
-
-
-                const ctxOrderMonthly = document.getElementById("orderChartMonthly");
-                let orderChartMonthly = null; 
-                if (ctxOrderMonthly) {
-                    orderChartMonthly = new Chart(ctxOrderMonthly.getContext("2d"), {
-                        type: "doughnut",
-                        data: {
-                            labels: ["Regular", "Priority", "Follow Up"],
-                            datasets: [{ label: "Tickets Issued Count", data: [0, 0, 0], backgroundColor: ["#0d6efd", "#64748b", "#f59e0b"], borderWidth: 2 }]
-                        },
-                        options: {
-                            responsive: true,
-                            maintainAspectRatio: false,
-                            plugins: {
-                                legend: { position: 'right', labels: { font: { size: 11, weight: '600' }, padding: 12 } },
-                                datalabels: {
-                                    color: '#ffffff',
-                                    formatter: value => value ? new Intl.NumberFormat().format(value) : '',
-                                    font: { weight: '700', size: 12 }
-                                }
-                            }
-                        }
-                    });
-                }
-
-                const statusCtxMonthly = document.getElementById('ticketStatusChartMonthly');
-                let myStatusChartMonthly = null;
-                 if (statusCtxMonthly) {
-                    myStatusChartMonthly = new Chart(statusCtxMonthly.getContext("2d"), {
-                        type: 'pie',
-                        data: {
-                            labels: ['Completed', 'Terminated'],
-                            datasets: [{
-                                data: [0, 0],
-                                backgroundColor: ['#22c55e', '#ef4444'],
-                                borderWidth: 2
-                            }]
-                        },
-                        options: {
-                            responsive: true,
-                            maintainAspectRatio: false,
-                            plugins: {
-                                legend: { position: 'right', labels: { font: { size: 11, weight: '600' }, padding: 12 } },
-                                datalabels: {
-                                    color: '#ffffff',
-                                    formatter: function(value, ctx) {
-                                        const data = ctx.chart.data.datasets[0].data || [];
-                                        const sum = data.reduce((a, b) => a + b, 0);
-                                        return value + ' (' + (sum ? (value / sum * 100).toFixed(1) : '0') + '%)';
-                                    },
-                                    font: { weight: '700', size: 12 }
-                                },
-                                tooltip: {
-                                    callbacks: {
-                                        label: function(context) {
-                                            const value = context.raw;
-                                            const data = context.dataset.data || [];
-                                            const sum = data.reduce((a, b) => a + b, 0);
-                                            const pct = sum ? ((value / sum * 100).toFixed(1)) : '0';
-                                            return context.label + ': ' + value + ' (' + pct + '%)';
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    });
-                }
-
-
-
-                // --- Civil Registry Charts ---
-                const ctxCivilOrder = document.getElementById("civilOrderChart");
-                let civilOrderChart = null;
-                if (ctxCivilOrder) {
-                    civilOrderChart = new Chart(ctxCivilOrder.getContext("2d"), {
-                        type: "doughnut",
-                        data: {
-                            labels: ["Regular", "Priority", "LCRO"],
-                            datasets: [{ data: [0, 0, 0], backgroundColor: ["#0d6efd", "#64748b", "#f59e0b"], borderWidth: 2 }]
-                        },
-                        options: { 
-                            responsive: true, 
-                            maintainAspectRatio: false,
-                            plugins: {
-                                legend: { position: 'right', labels: { font: { size: 11, weight: '600' } } },
-                                datalabels: {
-                                    color: '#ffffff',
-                                    formatter: function(value, ctx) {
-                                        const data = ctx.chart.data.datasets[0].data || [];
-                                        const sum = data.reduce((a, b) => a + b, 0);
-                                        return value ? new Intl.NumberFormat().format(value) : '';
-                                    },
-                                    font: { weight: '700', size: 12 }
-                                },
-                                tooltip: {
-                                    callbacks: {
-                                        label: function(context) {
-                                            const value = context.raw;
-                                            const data = context.dataset.data || [];
-                                            const sum = data.reduce((a, b) => a + b, 0);
-                                            const pct = sum ? ((value / sum * 100).toFixed(1)) : '0';
-                                            return context.label + ': ' + value + ' (' + pct + '%)';
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    });
-                }
-
-                const ctxCivilEarnings = document.getElementById("civilEarningsChart");
-                let civilEarningsChart = null;
-                if (ctxCivilEarnings) {
-                    civilEarningsChart = new Chart(ctxCivilEarnings.getContext("2d"), {
-                        type: "pie",
-                        data: {
-                            labels: ["Completed", "Terminated"],
-                            datasets: [{ data: [0, 0], backgroundColor: ["#22c55e", "#ef4444"], borderWidth: 2 }]
-                        },
-                        options: { 
-                            responsive: true, 
-                            maintainAspectRatio: false,
-                            plugins: {
-                                legend: { position: 'right', labels: { font: { size: 11, weight: '600' } } },
-                                datalabels: {
-                                    color: '#ffffff',
-                                    formatter: function(value, ctx) {
-                                        const data = ctx.chart.data.datasets[0].data || [];
-                                        const sum = data.reduce((a, b) => a + b, 0);
-                                        return value + ' (' + (sum ? (value / sum * 100).toFixed(1) : '0') + '%)';
-                                    },
-                                    font: { weight: '700', size: 12 }
-                                },
-                                tooltip: {
-                                    callbacks: {
-                                        label: function(context) {
-                                            const value = context.raw;
-                                            const data = context.dataset.data || [];
-                                            const sum = data.reduce((a, b) => a + b, 0);
-                                            const pct = sum ? ((value / sum * 100).toFixed(1)) : '0';
-                                            return context.label + ': ' + value + ' (' + pct + '%)';
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    });
-                }
-
-
-                const ctxCivilOrderWeekly = document.getElementById("civilOrderChartWeekly");
-                let civilOrderChartWeekly = null;
-                if (ctxCivilOrderWeekly) {
-                    civilOrderChartWeekly = new Chart(ctxCivilOrderWeekly.getContext("2d"), {
-                        type: "doughnut",
-                        data: {
-                            labels: ["Regular", "Priority", "LCRO"],
-                            datasets: [{ data: [0, 0, 0], backgroundColor: ["#0d6efd", "#64748b", "#f59e0b"], borderWidth: 2 }]
-                        },
-                        options: { 
-                            responsive: true, 
-                            maintainAspectRatio: false,
-                            plugins: {
-                                legend: { position: 'right', labels: { font: { size: 11, weight: '600' } } },
-                                datalabels: {
-                                    color: '#ffffff',
-                                    formatter: function(value, ctx) {
-                                        const data = ctx.chart.data.datasets[0].data || [];
-                                        const sum = data.reduce((a, b) => a + b, 0);
-                                        return value ? new Intl.NumberFormat().format(value) : '';
-                                    },
-                                    font: { weight: '700', size: 12 }
-                                },
-                                tooltip: {
-                                    callbacks: {
-                                        label: function(context) {
-                                            const value = context.raw;
-                                            const data = context.dataset.data || [];
-                                            const sum = data.reduce((a, b) => a + b, 0);
-                                            const pct = sum ? ((value / sum * 100).toFixed(1)) : '0';
-                                            return context.label + ': ' + value + ' (' + pct + '%)';
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    });
-                }
-
-                const ctxCivilEarningsWeekly = document.getElementById("civilEarningsChartWeekly");
-                let civilEarningsChartWeekly = null;
-                if (ctxCivilEarningsWeekly) {
-                    civilEarningsChartWeekly = new Chart(ctxCivilEarningsWeekly.getContext("2d"), {
-                        type: "pie",
-                        data: {
-                            labels: ["Completed", "Terminated"],
-                            datasets: [{ data: [0, 0], backgroundColor: ["#22c55e", "#ef4444"], borderWidth: 2 }]
-                        },
-                        options: { 
-                            responsive: true, 
-                            maintainAspectRatio: false,
-                            plugins: {
-                                legend: { position: 'right', labels: { font: { size: 11, weight: '600' } } },
-                                datalabels: {
-                                    color: '#ffffff',
-                                    formatter: function(value, ctx) {
-                                        const data = ctx.chart.data.datasets[0].data || [];
-                                        const sum = data.reduce((a, b) => a + b, 0);
-                                        return value + ' (' + (sum ? (value / sum * 100).toFixed(1) : '0') + '%)';
-                                    },
-                                    font: { weight: '700', size: 12 }
-                                },
-                                tooltip: {
-                                    callbacks: {
-                                        label: function(context) {
-                                            const value = context.raw;
-                                            const data = context.dataset.data || [];
-                                            const sum = data.reduce((a, b) => a + b, 0);
-                                            const pct = sum ? ((value / sum * 100).toFixed(1)) : '0';
-                                            return context.label + ': ' + value + ' (' + pct + '%)';
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    });
-                }
-
-
-
-                const ctxCivilOrderMonthly = document.getElementById("civilOrderChartMonthly");
-                let civilOrderChartMonthly = null;
-                if (ctxCivilOrderMonthly) {
-                    civilOrderChartMonthly = new Chart(ctxCivilOrderMonthly.getContext("2d"), {
-                        type: "doughnut",
-                        data: {
-                            labels: ["Regular", "Priority", "LCRO"],
-                            datasets: [{ data: [0, 0, 0], backgroundColor: ["#0d6efd", "#64748b", "#f59e0b"], borderWidth: 2 }]
-                        },
-                        options: { 
-                            responsive: true, 
-                            maintainAspectRatio: false,
-                            plugins: {
-                                legend: { position: 'right', labels: { font: { size: 11, weight: '600' } } },
-                                datalabels: {
-                                    color: '#ffffff',
-                                    formatter: function(value, ctx) {
-                                        const data = ctx.chart.data.datasets[0].data || [];
-                                        const sum = data.reduce((a, b) => a + b, 0);
-                                        return value ? new Intl.NumberFormat().format(value) : '';
-                                    },
-                                    font: { weight: '700', size: 12 }
-                                },
-                                tooltip: {
-                                    callbacks: {
-                                        label: function(context) {
-                                            const value = context.raw;
-                                            const data = context.dataset.data || [];
-                                            const sum = data.reduce((a, b) => a + b, 0);
-                                            const pct = sum ? ((value / sum * 100).toFixed(1)) : '0';
-                                            return context.label + ': ' + value + ' (' + pct + '%)';
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    });
-                }
-
-                const ctxCivilEarningsMonthly = document.getElementById("civilEarningsChartMonthly");
-                let civilEarningsChartMonthly = null;
-                if (ctxCivilEarningsMonthly) {
-                    civilEarningsChartMonthly = new Chart(ctxCivilEarningsMonthly.getContext("2d"), {
-                        type: "pie",
-                        data: {
-                            labels: ["Completed", "Terminated"],
-                            datasets: [{ data: [0, 0], backgroundColor: ["#22c55e", "#ef4444"], borderWidth: 2 }]
-                        },
-                        options: { 
-                            responsive: true, 
-                            maintainAspectRatio: false,
-                            plugins: {
-                                legend: { position: 'right', labels: { font: { size: 11, weight: '600' } } },
-                                datalabels: {
-                                    color: '#ffffff',
-                                    formatter: function(value, ctx) {
-                                        const data = ctx.chart.data.datasets[0].data || [];
-                                        const sum = data.reduce((a, b) => a + b, 0);
-                                        return value + ' (' + (sum ? (value / sum * 100).toFixed(1) : '0') + '%)';
-                                    },
-                                    font: { weight: '700', size: 12 }
-                                },
-                                tooltip: {
-                                    callbacks: {
-                                        label: function(context) {
-                                            const value = context.raw;
-                                            const data = context.dataset.data || [];
-                                            const sum = data.reduce((a, b) => a + b, 0);
-                                            const pct = sum ? ((value / sum * 100).toFixed(1)) : '0';
-                                            return context.label + ': ' + value + ' (' + pct + '%)';
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    });
-                }
+                const orderChart = createCategoryChart('orderChart', 'Follow Up', 'Tickets Issued Count');
+                const myStatusChart = createStatusChart('ticketStatusChart');
+                const orderChartWeekly = createCategoryChart('orderChartWeekly', 'Follow Up', 'Tickets Issued Count');
+                const myStatusChartWeekly = createStatusChart('ticketStatusChartWeekly');
+                const orderChartMonthly = createCategoryChart('orderChartMonthly', 'Follow Up', 'Tickets Issued Count');
+                const myStatusChartMonthly = createStatusChart('ticketStatusChartMonthly');
+                const civilOrderChart = createCategoryChart('civilOrderChart', 'LCRO');
+                const civilEarningsChart = createStatusChart('civilEarningsChart');
+                const civilOrderChartWeekly = createCategoryChart('civilOrderChartWeekly', 'LCRO');
+                const civilEarningsChartWeekly = createStatusChart('civilEarningsChartWeekly');
+                const civilOrderChartMonthly = createCategoryChart('civilOrderChartMonthly', 'LCRO');
+                const civilEarningsChartMonthly = createStatusChart('civilEarningsChartMonthly');
 
                 const nidYearlyCategoryChart = createYearlyCategoryChart('nidYearlyCategoryChart', 'Follow Up');
                 const civilYearlyCategoryChart = createYearlyCategoryChart('civilYearlyCategoryChart', 'LCRO');
@@ -1767,6 +1323,7 @@
 
                 syncDatabaseMetrics();
                 setInterval(syncDatabaseMetrics, 15000);
+                window.socket.on('ticket_logs_updated', syncDatabaseMetrics);
                 loadYearlyCategoryCharts().catch(error => {
                     console.error('Unable to load yearly transaction charts:', error);
                     document.querySelectorAll('.nid-yearly-category-timestamp, .civil-yearly-category-timestamp').forEach(element => {
@@ -1952,6 +1509,11 @@
 
                 exportCancel.addEventListener('click', closeExportPeriodDialog);
                 exportClose.addEventListener('click', closeExportPeriodDialog);
+                document.addEventListener('keydown', event => {
+                    if (event.key !== 'Escape') return;
+                    returnConfirmModal.classList.remove('open');
+                    if (exportModal.classList.contains('open') && !exportClose.disabled) closeExportPeriodDialog();
+                });
                 exportForm.addEventListener('submit', async event => {
                     event.preventDefault();
                     const period = getSelectedExportPeriod();
@@ -1968,7 +1530,7 @@
                     exportCancel.disabled = true;
                     exportClose.disabled = true;
                     request.button.disabled = true;
-                    request.button.innerHTML = "<i class='bx bx-loader-alt'></i><span>Exporting</span>";
+                    request.button.innerHTML = "<i class='bx bx-loader-alt bx-spin'></i><span>Exporting</span>";
                     exportSubmit.textContent = 'Preparing...';
 
                     try {
@@ -2324,22 +1886,7 @@
             }
 
             function exportChartPNG(canvasId, fileName) {
-                const chartMap = {
-                    'orderChart': orderChart,
-                    'ticketStatusChart': myStatusChart,
-                    'orderChartWeekly': orderChartWeekly,
-                    'ticketStatusChartWeekly': myStatusChartWeekly,
-                    'orderChartMonthly': orderChartMonthly,
-                    'ticketStatusChartMonthly': myStatusChartMonthly,
-                    'civilOrderChart': civilOrderChart,
-                    'civilEarningsChart': civilEarningsChart,
-                    'civilOrderChartWeekly': civilOrderChartWeekly,
-                    'civilEarningsChartWeekly': civilEarningsChartWeekly,
-                    'civilOrderChartMonthly': civilOrderChartMonthly,
-                    'civilEarningsChartMonthly': civilEarningsChartMonthly
-                };
-
-                const chart = chartMap[canvasId];
+                const chart = Chart.getChart(canvasId);
                 if (!chart) {
                     alert('Chart not found or not ready. Please wait for the chart to load.');
                     return;
@@ -2360,12 +1907,6 @@
                 }
             }
 
-            window.socket.on('ticket_logs_updated', () => {
-                if (typeof window._clearStaleState === 'function') window._clearStaleState();
-                if (typeof syncDatabaseMetrics === 'function') {
-                    syncDatabaseMetrics();
-                }
-            });
         </script>
     </body>
 </html>

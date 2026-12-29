@@ -18,6 +18,7 @@ const signOut = async () => {
     }
 };
 const socket = io();
+socket.on('login_required', () => { window.location.href = '/login.html'; });
 
 const user = auth.currentUser;
 if (!user) {
@@ -52,17 +53,17 @@ socket.on('force_logout_signal', async (kickedEmail) => {
 
 socket.on('active_users_list', (users) => {
     const container = document.getElementById('activeUsersContainer');
-    if (users.length === 0) return container.innerHTML = '<li style="color: #888; font-weight: normal;">No users online.</li>';
+    if (users.length === 0) return container.innerHTML = '<li class="list-empty">No users online.</li>';
     
     container.innerHTML = users.map(user => `
         <li>
             <div class="user-header">
                 <div class="online-dot"></div>
-                <span>${user.email}</span>
+                <span>${escapeHtml(user.email)}</span>
             </div>
             <div class="user-location">
-                <i class="fas fa-desktop" style="margin-right: 5px; opacity: 0.7;"></i> 
-                ${user.location}
+                <i class="fas fa-desktop" aria-hidden="true"></i>
+                ${escapeHtml(user.location)}
             </div>
         </li>
     `).join('');
@@ -70,9 +71,11 @@ socket.on('active_users_list', (users) => {
 
 document.getElementById('btnKick').addEventListener('click', () => {
     const email = document.getElementById('kickEmail').value;
-    if (!email) return;
+    const status = document.getElementById('kickStatus');
+    status.className = email ? 'status-msg text-success' : 'status-msg text-error';
+    if (!email) return status.innerText = 'Please enter an email.';
     socket.emit('kick_user', email);
-    document.getElementById('kickStatus').innerText = `Sign-out signal broadcasted.`;
+    status.innerText = `Sign-out request sent for ${email}.`;
     document.getElementById('kickEmail').value = ''; 
     setTimeout(() => document.getElementById('kickStatus').innerText = '', 4000);
 });
@@ -80,6 +83,7 @@ document.getElementById('btnKick').addEventListener('click', () => {
 const handleAccessChange = async (endpoint, successMsg) => {
     const email = document.getElementById('accessEmail').value;
     const status = document.getElementById('accessStatus');
+    status.className = "status-msg text-error";
     if (!email) return status.innerText = "Please enter an email.";
 
     try {
@@ -93,6 +97,8 @@ const handleAccessChange = async (endpoint, successMsg) => {
             document.getElementById('accessEmail').value = '';
             if (endpoint === '/api/ban-user') socket.emit('kick_user', email);
             loadCreatedAccounts(); 
+        } else {
+            status.innerText = data.error || "The account could not be updated.";
         }
     } catch (err) { status.innerText = "Error updating database."; }
     setTimeout(() => status.innerText = '', 4000);
@@ -101,12 +107,12 @@ const handleAccessChange = async (endpoint, successMsg) => {
 document.getElementById('btnBan').addEventListener('click', () => {
     showConfirmModal('banUser', () => {
         handleAccessChange('/api/ban-user', "User banned and kicked.");
-    });
+    }, document.getElementById('accessEmail').value);
 });
 document.getElementById('btnMakeAdmin').addEventListener('click', () => {
     showConfirmModal('makeAdmin', () => {
         handleAccessChange('/api/set-role', "User promoted to Admin.");
-    });
+    }, document.getElementById('accessEmail').value);
 });
 document.getElementById('btnResetQueues').addEventListener('click', () => {
     showConfirmModal('resetQueues', () => {
@@ -155,12 +161,15 @@ document.getElementById('btnLogout').addEventListener('click', (e) => {
     });
 });
 
-function showConfirmModal(type, onConfirm) {
+function showConfirmModal(type, onConfirm, email) {
     let overlay = document.getElementById('custom-modal');
     if (!overlay) {
         overlay = document.createElement('div');
         overlay.id = 'custom-modal';
-        overlay.className = 'modal-overlay active';
+        overlay.className = 'modal-overlay';
+        overlay.setAttribute('role', 'dialog');
+        overlay.setAttribute('aria-modal', 'true');
+        overlay.setAttribute('aria-labelledby', 'modal-title');
         overlay.innerHTML = `
             <div class="modal-box">
                 <button class="modal-close-btn" id="btn-modal-close" aria-label="Close">&times;</button>
@@ -169,7 +178,7 @@ function showConfirmModal(type, onConfirm) {
                 <p id="modal-text" class="modal-text">Are you sure?</p>
                 <div class="modal-actions">
                     <button class="modal-btn btn-cancel" id="btn-modal-cancel">Cancel</button>
-                    <button id="modal-confirm-btn" class="modal-btn btn-confirm">Confirm</button>
+                    <button id="modal-confirm-btn" class="modal-btn">Confirm</button>
                 </div>
             </div>`;
         document.body.appendChild(overlay);
@@ -183,27 +192,27 @@ function showConfirmModal(type, onConfirm) {
     const confirmBtn = document.getElementById('modal-confirm-btn');
 
     const configs = {
-        exit: { title: 'Sign Out', text: 'Are you sure you want to sign out?', icon: 'fas fa-sign-out-alt', color: '#ef4444' },
-        resetQueues: { title: 'Resetting All Queues to 0', text: 'Are you sure you want to reset all queues to 0?', icon: 'fas fa-sync-alt', color: '#ef4444' },
-        resetDailyQueues: { title: 'Resetting Today\'s Queues to 0', text: 'Are you sure you want to reset today\'s queues to 0?', icon: 'fas fa-calendar-day', color: '#ef4444' },
-        banUser: { title: 'Banning a User', text: 'Are you sure you want to ban this user?', icon: 'fas fa-user-slash', color: '#ef4444' },
-        makeAdmin: { title: 'Changing User Role to Admin', text: 'Are you sure you want to change this user role to admin?', icon: 'fas fa-user-shield', color: '#3b82f6' },
-        deleteUser: { title: 'Delete User', text: 'Are you sure you want to delete this user?', icon: 'fas fa-user-times', color: '#ef4444' }
+        exit: { title: 'Sign Out', text: 'Are you sure you want to sign out?', icon: 'fas fa-sign-out-alt' },
+        resetQueues: { title: 'Resetting All Queues to 0', text: 'Are you sure you want to reset all queues to 0? Every waiting ticket is cleared and the logs move to Master History.', icon: 'fas fa-sync-alt', danger: true },
+        resetDailyQueues: { title: 'Resetting Today\'s Queues to 0', text: 'Are you sure you want to reset today\'s queues to 0? Today\'s ticket logs are permanently deleted.', icon: 'fas fa-calendar-day', danger: true },
+        banUser: { title: 'Banning a User', text: 'Are you sure you want to ban this user?', icon: 'fas fa-user-slash', danger: true },
+        makeAdmin: { title: 'Changing User Role to Admin', text: 'Are you sure you want to change this user role to admin?', icon: 'fas fa-user-shield' },
+        deleteUser: { title: 'Delete User', text: 'Are you sure you want to delete this user?', icon: 'fas fa-user-times', danger: true }
     };
 
     const cfg = configs[type] || configs.exit;
     titleObj.innerText = cfg.title;
-    textObj.innerText = cfg.text;
+    textObj.innerText = email ? cfg.text.replace('this user', email) : cfg.text;
     iconObj.innerHTML = `<i class="${cfg.icon}"></i>`;
-    iconObj.style.color = cfg.color;
-    iconObj.style.background = cfg.color === '#ef4444' ? 'rgba(239, 68, 68, 0.15)' : 'rgba(59, 130, 246, 0.15)';
-    confirmBtn.style.background = cfg.color;
+    iconObj.classList.toggle('danger', Boolean(cfg.danger));
+    confirmBtn.classList.toggle('danger', Boolean(cfg.danger));
 
     confirmBtn.onclick = () => {
         closeConfirmModal();
         onConfirm();
     };
     overlay.classList.add('active');
+    document.getElementById('btn-modal-cancel').focus();
 }
 
 function closeConfirmModal() {
@@ -229,14 +238,19 @@ const updateAdminLocation = (sectionName) => {
 };
 
 const switchSection = (sectionName) => {
-    document.body.classList.toggle('user-management-open', sectionName === 'usermanagement');
     sidebarIcons.forEach(i => {
         i.classList.remove('active');
-        if (i.dataset.section === sectionName) i.classList.add('active');
+        i.removeAttribute('aria-current');
+        if (i.dataset.section === sectionName) {
+            i.classList.add('active');
+            i.setAttribute('aria-current', 'page');
+        }
     });
     sections.forEach(s => s.classList.remove('active'));
     const target = document.getElementById(`${sectionName}Section`);
     if (target) target.classList.add('active');
+    window.scrollTo(0, 0);
+    if (window.innerWidth < 1024) sidebar.classList.remove('expanded');
     updateAdminLocation(sectionName);
 };
 
@@ -280,7 +294,7 @@ async function refreshKioskMedia() {
                 : `<img class="kiosk-media-preview" src="${escapeHtml(item.url)}" alt="${escapeHtml(item.name)}">`}
             <p title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</p>
             <button type="button" class="kiosk-media-delete" data-media-id="${escapeHtml(item.id)}">Remove</button>
-        </article>`).join('') : '<p>No kiosk media uploaded yet.</p>';
+        </article>`).join('') : '<p>No kiosk media uploaded yet. Files you upload will appear here.</p>';
 }
 
 kioskMediaList.addEventListener('click', async (event) => {
@@ -348,28 +362,26 @@ refreshKioskMedia().catch((error) => {
 
 const getRoleBadge = (role) => {
     const roleMap = {
-        admin:      { bg: '#dbeafe', color: '#1e40af', label: 'Admin' },
-        staff:      { bg: '#dcfce7', color: '#166534', label: 'Staff' },
-        controller: { bg: '#e0f2fe', color: '#0369a1', label: 'Controller' },
-        superadmin: { bg: '#fce7f3', color: '#9d174d', label: 'Super Admin' },
-        viewer:     { bg: '#fef9c3', color: '#854d0e', label: 'Viewer' },
+        admin:      { tone: 'badge-blue', label: 'Admin' },
+        staff:      { tone: '', label: 'Staff' },
+        controller: { tone: '', label: 'Controller' },
+        superadmin: { tone: 'badge-gold', label: 'Super Admin' },
+        viewer:     { tone: '', label: 'Viewer' },
+        banned:     { tone: 'badge-red', label: 'Banned' },
     };
-    const r = roleMap[(role || '').toLowerCase()] || { bg: '#f1f5f9', color: '#475569', label: escapeHtml(role || 'Unknown') };
-    return `<span class="role-badge" style="padding: 4px 10px; border-radius: 4px; background: ${r.bg}; color: ${r.color}; font-size: 0.75rem; font-weight: 600;">${r.label}</span>`;
+    const r = roleMap[(role || '').toLowerCase()] || { tone: '', label: escapeHtml(role || 'Unknown') };
+    return `<span class="badge ${r.tone}">${r.label}</span>`;
 };
 
 const getStatusBadge = (status) => {
-    const s = (status || '').toLowerCase();
-    const colors = {
-        active:   { bg: '#dcfce7', color: '#166534' },
-        inactive: { bg: '#f1f5f9', color: '#475569' },
-        banned:   { bg: '#fee2e2', color: '#991b1b' },
-        pending:  { bg: '#fef9c3', color: '#854d0e' },
-        login:    { bg: '#e0f2fe', color: '#0369a1' },
-    };
-    const c = colors[s] || { bg: '#f1f5f9', color: '#475569' };
-    return `<span class="status-badge" style="padding: 4px 8px; border-radius: 4px; background: ${c.bg}; color: ${c.color}; font-size: 0.75rem;">${status || 'Unknown'}</span>`;
+    const text = String(status).replace(/_/g, ' ').toLowerCase();
+    const tone = /terminated/.test(text) ? 'badge-red'
+        : /requeue/.test(text) ? 'badge-gold'
+        : /completed/.test(text) ? 'badge-blue' : '';
+    return `<span class="badge ${tone}">${escapeHtml(text)}</span>`;
 };
+
+const departmentNames = { national: 'National ID', civil: 'Civil Registration' };
 
 // ─── CREATED ACCOUNTS MANAGEMENT ───
 const loadCreatedAccounts = async () => {
@@ -381,18 +393,16 @@ const loadCreatedAccounts = async () => {
         
         if (data.success && Array.isArray(data.roles)) {
             if (data.roles.length === 0) {
-                tableBody.innerHTML = '<tr><td colspan="3" style="padding: 20px; text-align: center; color: #888;">No accounts found.</td></tr>';
+                tableBody.innerHTML = '<tr><td colspan="3" class="table-message">No accounts found.</td></tr>';
                 return;
             }
             
             tableBody.innerHTML = data.roles.map(acc => `
-                <tr style="border-bottom: 1px solid #f1f5f9;">
-                    <td style="padding: 12px 15px; font-weight: 600; color: #1e293b;">${escapeHtml(acc.email)} <button class="btn-edit-account" data-email="${escapeHtml(acc.email)}" aria-label="Edit ${escapeHtml(acc.email)}" title="Edit email or password" style="margin-left: 10px; border: 0; background: transparent; color: #2563eb; cursor: pointer;"><i class="fas fa-pencil-alt" aria-hidden="true"></i></button></td>
-                    <td style="padding: 12px 15px;">${getRoleBadge(acc.role)}</td>
-                    <td style="padding: 12px 15px; text-align: center;">
-                        <button class="btn-delete-account" data-email="${escapeHtml(acc.email)}" style="background: #e74c3c; color: white; border: none; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 0.85rem; transition: 0.2s;">
-                            <i class="fas fa-trash-alt" style="margin-right: 5px;"></i>Delete
-                        </button>
+                <tr>
+                    <td class="cell-strong">${escapeHtml(acc.email)} <button class="btn-edit-account" data-email="${escapeHtml(acc.email)}" aria-label="Edit ${escapeHtml(acc.email)}" title="Edit email or password"><i class="fas fa-pencil-alt" aria-hidden="true"></i> Edit</button></td>
+                    <td>${getRoleBadge(acc.role)}</td>
+                    <td>
+                        <button class="btn-delete-account" data-email="${escapeHtml(acc.email)}">Delete</button>
                     </td>
                 </tr>
             `).join('');
@@ -413,17 +423,17 @@ const loadCreatedAccounts = async () => {
                             console.error(err);
                             alert('Error deleting user.');
                         }
-                    });
+                    }, email);
                 });
             });
             document.querySelectorAll('.btn-edit-account').forEach(btn => {
                 btn.addEventListener('click', () => openEditAccountModal(btn.dataset.email));
             });
         } else {
-            tableBody.innerHTML = '<tr><td colspan="3" style="padding: 20px; text-align: center; color: #e74c3c;">Error loading accounts.</td></tr>';
+            tableBody.innerHTML = '<tr><td colspan="3" class="table-message text-error">Error loading accounts.</td></tr>';
         }
     } catch (err) {
-        tableBody.innerHTML = '<tr><td colspan="3" style="padding: 20px; text-align: center; color: #e74c3c;">Error loading accounts.</td></tr>';
+        tableBody.innerHTML = '<tr><td colspan="3" class="table-message text-error">Error loading accounts.</td></tr>';
     }
 };
 
@@ -485,38 +495,32 @@ const formatLogLine = (log) => {
     };
 };
 
+const getFilteredLogs = () => {
+    const filterDate = document.getElementById('ticketLogDateFilter').value;
+    const filterDept = document.getElementById('ticketLogDeptFilter').value;
+    return systemLogs.filter(log => {
+        if (filterDept && (log.department || log.dept || '').toLowerCase() !== filterDept) return false;
+        if (!filterDate) return true;
+        const logDateStr = log.iso_timestamp || log.timestamp;
+        if (!logDateStr) return false;
+        const logDate = new Date(logDateStr);
+        return `${logDate.getFullYear()}-${String(logDate.getMonth() + 1).padStart(2, '0')}-${String(logDate.getDate()).padStart(2, '0')}` === filterDate;
+    });
+};
+
 const renderLogs = () => {
     const tableBody = document.getElementById('logsTableBody');
     const pageInfo = document.getElementById('ticketLogsPageInfo');
     const btnPrev = document.getElementById('btnPrevTicketLogs');
     const btnNext = document.getElementById('btnNextTicketLogs');
-    const filterDate = document.getElementById('ticketLogDateFilter').value;
-    const filterDept = document.getElementById('ticketLogDeptFilter').value;
-
     if (!tableBody) return;
 
-    let filteredLogs = systemLogs;
-    if (filterDate) {
-        filteredLogs = filteredLogs.filter(log => {
-            const logDateStr = log.iso_timestamp || log.timestamp;
-            if (!logDateStr) return false;
-            const logDate = new Date(logDateStr);
-            const formattedLogDate = logDate.getFullYear() + "-" + String(logDate.getMonth() + 1).padStart(2, '0') + "-" + String(logDate.getDate()).padStart(2, '0');
-            return formattedLogDate === filterDate;
-        });
-    }
-    if (filterDept) {
-        filteredLogs = filteredLogs.filter(log => {
-            const dept = (log.department || log.dept || '').toLowerCase();
-            return dept === filterDept;
-        });
-    }
-
-    if (!filteredLogs || filteredLogs.length === 0) {
-        tableBody.innerHTML = `<tr><td colspan="7" style="padding: 20px; text-align: center; color: #888;">No logs available.</td></tr>`;
+    const filteredLogs = getFilteredLogs();
+    if (filteredLogs.length === 0) {
+        tableBody.innerHTML = `<tr><td colspan="7" class="table-message">${systemLogs.length ? 'No tickets match these filters.' : 'No logs available.'}</td></tr>`;
         if (pageInfo) pageInfo.innerText = "Page 1 of 1";
-        if (btnPrev) btnPrev.style.opacity = "0.4";
-        if (btnNext) btnNext.style.opacity = "0.4";
+        if (btnPrev) btnPrev.disabled = true;
+        if (btnNext) btnNext.disabled = true;
         return;
     }
 
@@ -533,14 +537,14 @@ const renderLogs = () => {
     tableBody.innerHTML = paginatedLogs.map(log => {
         const row = formatLogLine(log);
         return `
-            <tr style="border-bottom: 1px solid #f1f5f9;">
-                <td style="padding: 12px 15px; color: #64748b;">${row.timestamp}</td>
-                <td style="padding: 12px 15px; font-weight: 600; color: #1e293b;">${row.customerType}</td>
-                <td style="padding: 12px 15px; color: #64748b;">${row.department}</td>
-                <td style="padding: 12px 15px; color: #1e293b;">${row.ticketId}</td>
-                <td style="padding: 12px 15px; color: #64748b;">${row.windows || 'Unassigned'}</td>
-                <td style="padding: 12px 15px;"><span class="status-badge" style="padding: 4px 8px; border-radius: 4px; background: #dcfce7; color: #166534; font-size: 0.75rem;">${row.status}</span></td>
-                <td style="padding: 12px 15px;"><button class="delete-btn" data-id="${log._id}" data-collection="${log.archivedAt ? 'master_history' : 'ticket_logs'}" style="background: #e74c3c; color: white; border: none; padding: 4px 8px; border-radius: 4px; cursor: pointer;">Delete</button></td>
+            <tr>
+                <td>${escapeHtml(row.timestamp)}</td>
+                <td>${escapeHtml(row.customerType)}</td>
+                <td>${escapeHtml(departmentNames[String(row.department).toLowerCase()] || row.department)}</td>
+                <td class="cell-strong">${escapeHtml(row.ticketId)}</td>
+                <td>${escapeHtml(row.windows || 'Unassigned')}</td>
+                <td>${getStatusBadge(row.status)}</td>
+                <td><button class="delete-btn" data-id="${escapeHtml(log._id)}" data-collection="${log.archivedAt ? 'master_history' : 'ticket_logs'}" aria-label="Delete log for ${escapeHtml(row.ticketId)}">Delete</button></td>
             </tr>`;
     }).join('');
 
@@ -550,13 +554,9 @@ const renderLogs = () => {
     
     if (btnPrev) {
         btnPrev.disabled = currentTicketLogPage === 1;
-        btnPrev.style.opacity = currentTicketLogPage === 1 ? "0.4" : "1";
-        btnPrev.style.cursor = currentTicketLogPage === 1 ? "not-allowed" : "pointer";
     }
     if (btnNext) {
         btnNext.disabled = currentTicketLogPage === totalPages;
-        btnNext.style.opacity = currentTicketLogPage === totalPages ? "0.4" : "1";
-        btnNext.style.cursor = currentTicketLogPage === totalPages ? "not-allowed" : "pointer";
     }
 };
 
@@ -600,33 +600,15 @@ document.getElementById('btnPrevTicketLogs').addEventListener('click', () => {
 });
 
 document.getElementById('btnNextTicketLogs').addEventListener('click', () => {
-    const filterDate = document.getElementById('ticketLogDateFilter').value;
-    const filterDept = document.getElementById('ticketLogDeptFilter').value;
-    let filteredLogs = systemLogs;
-    if (filterDate) {
-        filteredLogs = filteredLogs.filter(log => {
-            const logDateStr = log.iso_timestamp || log.timestamp;
-            if (!logDateStr) return false;
-            const logDate = new Date(logDateStr);
-            const formattedLogDate = logDate.getFullYear() + "-" + String(logDate.getMonth() + 1).padStart(2, '0') + "-" + String(logDate.getDate()).padStart(2, '0');
-            return formattedLogDate === filterDate;
-        });
-    }
-    if (filterDept) {
-        filteredLogs = filteredLogs.filter(log => {
-            const dept = (log.department || log.dept || '').toLowerCase();
-            return dept === filterDept;
-        });
-    }
-    const totalPages = Math.ceil(filteredLogs.length / rowsPerTicketPage);
+    const totalPages = Math.ceil(getFilteredLogs().length / rowsPerTicketPage);
     if (currentTicketLogPage < totalPages) { currentTicketLogPage++; renderLogs(); }
 });
 
 const downloadLogsAsCSV = () => {
-    const rowsToExport = Array.isArray(systemLogs) ? systemLogs : [];
+    const rowsToExport = getFilteredLogs();
 
     if (rowsToExport.length === 0) {
-        alert("No logs to export.");
+        alert(systemLogs.length ? "No tickets match these filters." : "No logs to export.");
         return;
     }
 
@@ -766,7 +748,7 @@ document.querySelectorAll('.user-management-tab').forEach(button => {
         document.getElementById('userAccountsPanel').hidden = !showAccounts;
         document.querySelectorAll('.user-management-tab').forEach(tab => {
             tab.classList.toggle('active', tab === button);
-            tab.style.background = tab === button ? '#134299' : '#64748b';
+            tab.setAttribute('aria-pressed', String(tab === button));
         });
     });
 });
@@ -827,7 +809,6 @@ document.getElementById('btnCancelAccount').addEventListener('click', () => {
 
 document.getElementById('btnSaveAccount').addEventListener('click', () => {
     const statusEl = document.getElementById('accountUpdateStatus');
-    statusEl.style.color = '#f39c12';
     statusEl.innerText = 'Local mode account changes are managed from the user list.';
 });
 
@@ -852,7 +833,7 @@ const privacyModal = document.getElementById('privacyModal');
 document.getElementById('btnReviewPrivacy').addEventListener('click', () => {
     privacyModal.classList.add('active');
     document.getElementById('privIpAddress').value = 'Local network';
-    document.getElementById('privDeviceList').innerHTML = '<div style="text-align: center; color: #64748b; padding: 15px;">Local mode uses this browser session on your LAN.</div>';
+    document.getElementById('privDeviceList').innerHTML = 'Local mode uses this browser session on your LAN.';
     document.getElementById('privacyStatus').innerText = '';
 });
 
@@ -888,54 +869,7 @@ document.getElementById('btnSignOut').addEventListener('click', () => {
     });
 });
 
-document.addEventListener("DOMContentLoaded", () => {
-    const cards = document.querySelectorAll('.glass-card, .value-mini-card, .quality-policy-shifted-card');
-    
-    cards.forEach(card => {
-        card.style.cursor = "pointer"; 
-        
-        card.addEventListener('click', () => {
-            openModal(card);
-        });
-    });
+document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    document.querySelectorAll('.modal-overlay.active, .modal-blur-overlay.active').forEach(modal => modal.classList.remove('active'));
 });
-
-document.addEventListener("DOMContentLoaded", () => {
-    const modalOverlay = document.getElementById('custom-glass-modal');
-    const modalContent = document.getElementById('modal-dynamic-content');
-    
-    const cards = document.querySelectorAll('.glass-card, .value-mini-card, .quality-policy-shifted-card');
-    
-    cards.forEach(card => {
-        card.style.cursor = "pointer"; 
-        
-        card.addEventListener('click', () => {                        
-            modalContent.innerHTML = "";
-            modalContent.innerHTML = card.innerHTML;
-            modalOverlay.classList.add('active');
-        });
-    });
-
-    const closeBtn = document.querySelector('.modal-close-btn');
-    if (closeBtn) {
-        closeBtn.addEventListener('click', (event) => {
-            event.stopPropagation(); 
-            closeModal();
-        });
-    }
-
-    modalOverlay.addEventListener('click', () => {
-        closeModal();
-    });
-
-    document.addEventListener('keydown', (event) => {
-        if (event.key === 'Escape') {
-            closeModal();
-        }
-    });
-
-    function closeModal() {
-        modalOverlay.classList.remove('active');
-    }
-});
-

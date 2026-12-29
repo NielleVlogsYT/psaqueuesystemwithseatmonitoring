@@ -7,7 +7,14 @@
     <link rel="icon" type="image/png" href="./res/PSA.png">
     <link href="/vendor/fonts.css" rel="stylesheet">
     <link rel="stylesheet" href="/vendor/fontawesome.min.css">
-    <script>if (window.self !== window.top) document.documentElement.classList.add('embedded');</script>
+    <script>
+        if (window.self !== window.top) {
+            const applyTheme = () => document.documentElement.classList.toggle('dark-theme', localStorage.getItem('psa_dark_mode') === 'enabled');
+            document.documentElement.classList.add('embedded');
+            applyTheme();
+            window.addEventListener('storage', applyTheme);
+        }
+    </script>
     
     <style>
         :root {
@@ -269,70 +276,55 @@
             color: #38bdf8;
         }
 
-        html.embedded body {
-            min-height: 0;
-            display: block;
-            background: transparent;
-            color: #0f172a;
-            animation: none;
+        /* Inside the admin dashboard: same colors as admin_dashboard.css */
+        html.embedded {
+            --surface: #ffffff;
+            --text: #182230;
+            --text-soft: #526173;
+            --border: #8494a8;
+            --heading: #193b7a;
+            --button: #234b9b;
+            --button-hover: #193b7a;
+            --link: #234b9b;
+            --error-color: #b52e39;
+            --success-color: #1f7a4d;
         }
-
-        html.embedded .container {
-            max-width: none;
-            padding: 0;
+        html.embedded.dark-theme {
+            color-scheme: dark;
+            --surface: #14213a;
+            --text: #e8edf5;
+            --text-soft: #b9c5d6;
+            --border: #6d80a0;
+            --heading: #e8edf5;
+            --button: #3a66c0;
+            --button-hover: #4a76d0;
+            --link: #a9c3f5;
+            --error-color: #f5a3ab;
+            --success-color: #6fd3a1;
         }
-
-        html.embedded .header {
-            margin-bottom: 18px;
-        }
-
-        html.embedded .header h1 {
-            color: #134299;
-            font-size: 1.8rem;
-            text-shadow: none;
-        }
-
-        html.embedded .header p {
-            color: #64748b;
-            text-shadow: none;
-        }
-
-        html.embedded .glass-card {
-            background: #fff;
-            backdrop-filter: none;
-            -webkit-backdrop-filter: none;
-            padding: 24px;
-            border: 1px solid #e2e8f0;
-            border-radius: 12px;
-            box-shadow: none;
-        }
-
-        html.embedded .input-label {
-            color: #475569;
-        }
-
-        html.embedded .input-wrapper i {
-            color: #64748b;
-        }
-
+        html.embedded body { min-height: 0; display: block; background: var(--surface); color: var(--text); animation: none; }
+        html.embedded .container { max-width: 720px; margin: 0; padding: 4px; }
+        html.embedded .header { margin-bottom: 20px; text-align: left; }
+        html.embedded .header h1 { margin-bottom: 4px; color: var(--heading); font-size: 1.25rem; font-weight: 700; letter-spacing: 0; text-shadow: none; }
+        html.embedded .header p { color: var(--text-soft); text-shadow: none; }
+        html.embedded .glass-card { padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+        html.embedded .input-label { margin-left: 0; color: var(--text); font-size: 0.875rem; letter-spacing: 0; text-transform: none; }
+        html.embedded .input-wrapper i { color: var(--text-soft); }
         html.embedded .input-group input,
-        html.embedded .input-group select {
-            background: #fff;
-            color: #0f172a;
-            border-color: #cbd5e1;
-        }
-
-        html.embedded .input-group input::placeholder {
-            color: #94a3b8;
-        }
-
-        html.embedded .btn-back {
-            color: #475569;
-        }
-
-        html.embedded .btn-back:hover {
-            color: #134299;
-        }
+        html.embedded .input-group select { min-height: 44px; padding: 10px 12px 10px 42px; border-color: var(--border); border-radius: 8px; background: var(--surface); color: var(--text); }
+        html.embedded .input-group select option { background: var(--surface); color: var(--text); }
+        html.embedded .input-group input::placeholder { color: var(--text-soft); }
+        html.embedded .input-group input:focus,
+        html.embedded .input-group select:focus { border-color: var(--link); box-shadow: 0 0 0 2px var(--link); }
+        html.embedded .btn-primary { font-family: inherit; width: auto; min-height: 44px; padding: 0 24px; border-radius: 8px; background: var(--button); box-shadow: none; font-size: 1rem; }
+        html.embedded .btn-primary:hover { background: var(--button-hover); box-shadow: none; transform: none; }
+        html.embedded .status-msg { text-align: left; }
+        html.embedded .btn-back { display: none; }
+        html.embedded .modal-content { padding: 28px; border-color: var(--border); border-radius: 16px; background: var(--surface); }
+        html.embedded .modal-content h2 { font-size: 1.25rem; }
+        html.embedded .modal-content p { color: var(--text-soft); }
+        html.embedded .modal-content strong { color: var(--text); }
+        html.embedded #btnCopyClose { background: var(--button) !important; }
 
         @media (max-width: 640px) {
             html.embedded .input-row {
@@ -344,13 +336,6 @@
                 margin-bottom: 16px;
             }
 
-            html.embedded .glass-card {
-                padding: 18px;
-            }
-
-            html.embedded .header h1 {
-                font-size: 1.5rem;
-            }
         }
     </style>
 </head>
@@ -367,21 +352,21 @@
                 
                 <div class="input-row">
                     <div class="input-group" style="flex: 2;">
-                        <label class="input-label">First Name</label>
+                        <label class="input-label" for="fName">First Name</label>
                         <div class="input-wrapper">
                             <i class="fas fa-user"></i>
                             <input type="text" id="fName" required placeholder="First Name">
                         </div>
                     </div>
                     <div class="input-group" style="flex: 2;">
-                        <label class="input-label">Last Name</label>
+                        <label class="input-label" for="lName">Last Name</label>
                         <div class="input-wrapper">
                             <i class="fas fa-user"></i>
                             <input type="text" id="lName" required placeholder="Last Name">
                         </div>
                     </div>
                     <div class="input-group" style="flex: 1;">
-                        <label class="input-label">M.I.</label>
+                        <label class="input-label" for="mInitial">M.I.</label>
                         <div class="input-wrapper">
                             <i class="fas fa-id-card"></i>
                             <input type="text" id="mInitial" maxlength="2" placeholder="e.g. A">
@@ -391,14 +376,14 @@
 
                 <div class="input-row">
                     <div class="input-group">
-                        <label class="input-label">Employee ID</label>
+                        <label class="input-label" for="empId">Employee ID</label>
                         <div class="input-wrapper">
                             <i class="fas fa-hashtag"></i>
                             <input type="text" id="empId" required placeholder="Employee ID Number">
                         </div>
                     </div>
                     <div class="input-group">
-                        <label class="input-label">System Role</label>
+                        <label class="input-label" for="userRole">System Role</label>
                         <div class="input-wrapper">
                             <i class="fas fa-user-shield"></i>
                             <select id="userRole">
@@ -410,7 +395,7 @@
                 </div>
 
                 <div class="input-group">
-                    <label class="input-label">Account Email</label>
+                    <label class="input-label" for="userEmail">Account Email</label>
                     <div class="input-wrapper">
                         <i class="fas fa-envelope"></i>
                         <input type="email" id="userEmail" required placeholder="company.email@example.com">
@@ -418,7 +403,7 @@
                 </div>
 
                 <div class="input-group">
-                    <label class="input-label">Password</label>
+                    <label class="input-label" for="userPassword">Password</label>
                     <div class="input-wrapper">
                         <i class="fas fa-lock"></i>
                         <input type="password" id="userPassword" required placeholder="Create account password" autocomplete="new-password">

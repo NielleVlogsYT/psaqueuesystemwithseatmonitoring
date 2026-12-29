@@ -10,15 +10,20 @@
     <link href="/vendor/fonts.css" rel="stylesheet">
     <style>
         :root {
-            --bg-dark: #071426;
-            --panel-bg: rgba(15, 32, 67, 0.7);
-            --card-bg: rgba(255, 255, 255, 0.06);
+            /* Same colors as kiosk.css, so customers see one system. */
+            --bg-dark: #0f1a2d;
+            --panel-bg: rgba(25, 59, 122, 0.7);
             --card-border: rgba(255, 255, 255, 0.12);
             --text-light: #f8f9fa;
-            --text-muted: #94a3b8;
-            --psa-gold: #ffd700;
-            --accent-blue: #03227e;
-            --accent-green: #c06a08;
+            --text-primary: #182230;
+            --text-muted: #657487;
+            --border: #d8e0ea;
+            --psa-blue: #234b9b;
+            --psa-blue-dark: #193b7a;
+            --psa-gold: #d6b32d;
+            --psa-gold-dark: #745900;
+            --psa-gold-soft: #f8edc5;
+            --psa-red: #b52e39;
         }
 
         * {
@@ -41,7 +46,7 @@
             display: flex;
             flex-direction: column;
             padding: 20px 20px 0 20px;
-            background: radial-gradient(circle at top right, rgba(16, 45, 107, 0.9), rgba(6, 15, 38, 0.95)), url('./res/PSA-BG.png') center/cover fixed;
+            background: radial-gradient(circle at top right, rgba(35, 75, 155, 0.9), rgba(15, 26, 45, 0.95)), url('./res/PSA-BG.png') center/cover fixed;
             background-blend-mode: overlay;
         }
 
@@ -52,7 +57,7 @@
             align-items: center;
             padding: 20px 30px;
             margin-bottom: 20px;
-            background: rgba(11, 39, 64, 0.85);
+            background: rgba(25, 59, 122, 0.92);
             border: 1px solid rgba(255, 255, 255, 0.15);
             backdrop-filter: blur(10px);
             box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
@@ -97,14 +102,14 @@
             font-size: clamp(2rem, 3.5vw, 3rem);
             font-weight: 900;
             color: var(--psa-gold);
-            text-shadow: 0 0 20px rgba(255, 215, 0, 0.25);
+            text-shadow: 0 0 20px rgba(214, 179, 45, 0.25);
             line-height: 1;
         }
 
         .date-display {
             font-size: clamp(0.9rem, 1.2vw, 1.2rem);
             font-weight: 600;
-            color: var(--text-muted);
+            color: var(--border);
             margin-top: 4px;
             text-transform: uppercase;
             letter-spacing: 1px;
@@ -124,8 +129,8 @@
             display: flex;
             gap: 20px;
             min-height: 0;
-            background: rgba(11, 39, 64, 0.95);
-            border: 3px solid #0b2740;
+            background: rgba(25, 59, 122, 0.95);
+            border: 3px solid var(--psa-blue-dark);
             padding: 20px;
             box-shadow: 0 10px 30px rgba(0,0,0,0.12);
         }
@@ -175,8 +180,8 @@
             align-self: flex-start;
             border-radius: 4px;
         }
-        .tag-nid { background: #03227e; color: white; }
-        .tag-civ { background: #8a4a01; color: white; }
+        .tag-nid { background: #ffffff; color: var(--psa-blue-dark); }
+        .tag-civ { background: var(--psa-gold); color: var(--text-primary); }
 
         /* Counter Window Cards Layout */
         .cards-grid {
@@ -188,7 +193,7 @@
 
         .window-card {
             background: #f8fafc;
-            border: 3px solid #000000;
+            border: 3px solid var(--border);
             padding: 28px 20px 20px;
             text-align: center;
             flex: 1;
@@ -199,7 +204,7 @@
             transition: all 0.3s ease;
             position: relative;
             overflow: hidden;
-            color: #0f172a;
+            color: var(--text-primary);
         }
 
         .win-title {
@@ -210,7 +215,7 @@
             text-transform: uppercase;
             font-weight: 900;
             letter-spacing: 1.8px;
-            color: #0f172a;
+            color: var(--text-primary);
             display: flex;
             align-items: center;
             justify-content: flex-start;
@@ -243,6 +248,8 @@
             transition: color 0.3s ease, text-shadow 0.3s ease;
         }
 
+        .ticket-number span { white-space: nowrap; }
+
         .window-card.closed .ticket-number {
             font-size: clamp(2rem, 3.5vw, 4rem);
             letter-spacing: -2px;
@@ -253,15 +260,15 @@
         /* Neon Indicators per Status Rule */
         .window-card.closing { opacity: 1.0; }
         .window-card.closing .ticket-number { color: var(--text-muted); text-shadow: none; }
-        .window-card.closing .win-title { color: #0f172a; }
+        .window-card.closing .win-title { color: var(--text-primary); }
 
-        .active-blue { border: 3px solid var(--accent-blue); }
-        .active-blue:not(.closing) .ticket-number { color: var(--accent-blue); text-shadow: 0 0 30px rgba(56, 189, 248, 0.3); }
-        .active-blue:not(.closing) .win-title { color: var(--accent-blue); }
+        .active-blue { border: 3px solid var(--psa-blue); }
+        .active-blue:not(.closing) .ticket-number { color: var(--psa-blue); text-shadow: 0 0 30px rgba(35, 75, 155, 0.2); }
+        .active-blue:not(.closing) .win-title { color: var(--psa-blue); }
 
-        .active-green { border: 3px solid var(--accent-green); }
-        .active-green:not(.closing) .ticket-number { color: var(--accent-green); text-shadow: 0 0 30px rgba(245, 158, 11, 0.3); }
-        .active-green:not(.closing) .win-title { color: var(--accent-green); }
+        .active-priority { border: 3px solid var(--psa-red); }
+        .active-priority:not(.closing) .ticket-number { color: var(--psa-red); text-shadow: 0 0 30px rgba(181, 46, 57, 0.2); }
+        .active-priority:not(.closing) .win-title { color: var(--psa-red); }
 
         /* Queue Lists Structure */
         .queue-block {
@@ -274,7 +281,7 @@
         .queue-title {
             font-size: 0.85rem;
             font-weight: 800;
-            color: #0f172a;
+            color: var(--text-primary);
             text-transform: uppercase;
             letter-spacing: 1.5px;
             margin-bottom: 8px;
@@ -283,7 +290,7 @@
         }
 
         .queue-title i {
-            color: #0f172a;
+            color: var(--text-primary);
         }
 
         .queue-block.waiting-queue,
@@ -295,10 +302,10 @@
         .queue-block.requeued-queue .queue-title {
             color: #ffffff;
             margin-bottom: 12px;
-            background: #03227e;
+            background: var(--psa-blue);
             padding: 12px 14px;
             border-radius: 12px;
-            box-shadow: 0 8px 18px rgba(56, 189, 248, 0.25);
+            box-shadow: 0 8px 18px rgba(35, 75, 155, 0.2);
         }
 
         .queue-block.waiting-queue .queue-title i,
@@ -322,7 +329,7 @@
             padding: 6px 0;
             background: transparent;
             border: none;
-            color: #0f172a;
+            color: var(--text-primary);
             font-weight: 800;
             font-size: 1.4rem;
             width: 100%;
@@ -332,9 +339,9 @@
         .token-row.priority {
             background: transparent;
             border: none;
-            color: #d97706;
+            color: var(--psa-red);
         }
-        .token-row.priority .token-label { color: #d97706; }
+        .token-row.priority .token-label { color: var(--psa-red); }
 
         .token-label {
             font-size: 1.45rem;
@@ -348,7 +355,7 @@
             padding: 3px 8px;
             font-size: 0.9rem;
             font-weight: 700;
-            color: #000000;
+            color: var(--text-primary);
             border: 1px solid rgba(0, 0, 0, 0.1);
             border-radius: 6px;
             min-width: 52px;
@@ -371,9 +378,9 @@
 
         .waiting-more-row {
             padding: 12px 14px;
-            background: #fde68a;
-            border: 2px solid #f59e0b;
-            color: #a94609;
+            background: var(--psa-gold-soft);
+            border: 2px solid var(--psa-gold);
+            color: var(--psa-gold-dark);
             font-weight: 900;
             text-align: center;
             margin-top: 12px;
@@ -405,7 +412,7 @@
             font-size: 1.5rem;
             font-weight: 700;
             letter-spacing: 0.5px;
-            color: black;
+            color: var(--text-primary);
 
         }
 
@@ -423,7 +430,7 @@
         .audio-overlay {
             position: fixed;
             top: 0; left: 0; width: 100%; height: 100%;
-            background: rgba(6, 15, 38, 0.98);
+            background: rgba(15, 26, 45, 0.98);
             z-index: 10000;
             display: flex;
             justify-content: center;
@@ -442,10 +449,54 @@
         }
 
         @keyframes pulse-new {
-            0%, 100% { background: var(--card-bg); transform: scale(1); }
-            50% { background: rgba(255, 215, 0, 0.15); transform: scale(1.01); }
+            50% { background: var(--psa-gold-soft); transform: scale(1.01); }
         }
         .new-call { animation: pulse-new 0.8s ease-in-out 4; }
+
+        /* On a TV the page cannot scroll, so the cards and ticket lists scale with the screen. */
+        @media (min-width: 992px) {
+            /* Browsers from before 2022 skip this block and keep the older sizes. */
+            @supports (container-type: size) {
+                /* Numbers use the larger of what fits the card on one line or on two.
+                   The width shares match the longest labels: NID-R-000 and LCRO-Client-000. */
+                .window-card { container-type: size; padding: 6vh 10px 1vh; --one-line: 17.8cqw; --two-lines: 28.8cqw; }
+                #card-civ-w1, #card-civ-w2 { --one-line: 11.3cqw; --two-lines: 14.8cqw; }
+                .ticket-number { font-size: max(min(var(--one-line), 95cqh), min(var(--two-lines), 49cqh)); }
+                .window-card.closed .ticket-number { font-size: min(3.5vw, 24cqw, 50cqh); }
+            }
+            .win-title { top: 1.5vh; left: 14px; font-size: min(1.35vw, 2.6vh); white-space: nowrap; }
+            #card-nid-prio .win-title, #card-nid-prio .win-title i { font-size: min(0.9vw, 1.7vh); }
+
+            /* Always 3 x 2 cells. */
+            .strip-divider { padding: 0; }
+            .waiting-sidebar { gap: 1vh; padding: 1.1vh 15px; }
+            .queue-block.waiting-queue .queue-title,
+            .queue-block.requeued-queue .queue-title {
+                font-size: 1.3vh;
+                padding: 0.8vh 14px;
+                margin-bottom: 0.7vh;
+            }
+            .token-list {
+                grid-template-rows: repeat(2, minmax(0, 1fr));
+                gap: 0.5vh 10px;
+                min-height: 0;
+            }
+            .token-row { min-height: 0; padding: 0; }
+            .token-label { font-size: min(0.9vw, 1.7vh); line-height: 1; white-space: nowrap; }
+            #wait-nid .token-label { font-size: min(1.2vw, 2.1vh); }
+            .requeued-queue .token-row { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0.2vh; }
+            .token-timer { font-size: min(0.75vw, 1.3vh); line-height: 1; padding: 0.1vh 6px; min-width: 0; }
+            .waiting-text { grid-column: 1 / -1; font-size: 1.4vh; }
+            .waiting-more-row {
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                margin: 0;
+                padding: 0;
+                font-size: min(1vw, 1.7vh);
+                line-height: 1;
+            }
+        }
 
         /* Layout Responsive Adaptation Rules */
         @media (max-width: 991px) {
@@ -506,7 +557,7 @@
                         <div class="win-title"><i class="fas fa-desktop"></i> Window 3</div>
                         <div class="ticket-number" id="nid-w3">CLOSED</div>
                     </div>
-                    <div class="window-card active-green closed" id="card-nid-prio">
+                    <div class="window-card active-priority closed" id="card-nid-prio">
                         <div class="win-title"><i class="fas fa-star"></i> Priority Window</div>
                         <div class="ticket-number" id="nid-prio">CLOSED</div>
                     </div>
@@ -921,7 +972,13 @@
                     }
                 }
             }
-            el.innerText = newVal;
+            // Break only before the digits, so a number never takes three lines.
+            const digitsAt = newVal.lastIndexOf('-') + 1;
+            el.replaceChildren(...[newVal.slice(0, digitsAt), newVal.slice(digitsAt)].filter(Boolean).flatMap(part => {
+                const span = document.createElement('span');
+                span.textContent = part;
+                return [document.createElement('wbr'), span];
+            }));
             if (isPlaceholder && wasClosed) {
                 announceWindowOpen(windowName);
             } else if (!isPlaceholder && !isClosed) {
@@ -959,7 +1016,7 @@
         if (totalCount > list.length) {
             container.innerHTML += `
                 <div class="waiting-more-row" role="status">
-                    +${totalCount - list.length} more waiting
+                    +${totalCount - list.length} more
                 </div>`;
         }
     }
@@ -983,7 +1040,7 @@
         if (totalCount > list.length) {
             container.innerHTML += `
                 <div class="waiting-more-row" role="status">
-                    +${totalCount - list.length} more waiting
+                    +${totalCount - list.length} more
                 </div>`;
         }
     }
