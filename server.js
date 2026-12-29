@@ -1,4 +1,5 @@
 const express = require('express');
+const fs = require('fs');
 const path = require('path');
 const http = require('http');
 const os = require('os');
@@ -24,7 +25,7 @@ const MYSQL_CONFIG = {
     host: process.env.MYSQL_HOST || '127.0.0.1',
     port: process.env.MYSQL_PORT || 3306,
     user: process.env.MYSQL_USER || 'root',
-    password: process.env.MYSQL_PASSWORD || 'Crestia09',
+    password: process.env.MYSQL_PASSWORD || '',
     database: process.env.MYSQL_DATABASE || 'psa_queuing'
 };
 const LOCAL_ADMIN_EMAIL = process.env.LOCAL_ADMIN_EMAIL || 'admin@psa.local';
@@ -40,6 +41,17 @@ const LOCAL_SESSION_COOKIE = 'psa_local_session';
 const LOCAL_SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 const PH_SG_UTC_OFFSET_MS = 8 * 60 * 60 * 1000;
 const PH_SG_TIME_ZONE = 'Asia/Manila';
+const KIOSK_MEDIA_MANIFEST = process.env.KIOSK_MEDIA_MANIFEST || path.join(__dirname, 'data', 'kiosk-media.json');
+const KIOSK_MEDIA_DIRECTORY = process.env.KIOSK_MEDIA_DIRECTORY || path.join(__dirname, 'public', 'uploads', 'kiosk-media');
+const KIOSK_MEDIA_LIMIT = 50;
+const KIOSK_MEDIA_TYPES = {
+    'image/jpeg': { extension: '.jpg', valid: (file) => file.length >= 3 && file[0] === 0xff && file[1] === 0xd8 && file[2] === 0xff },
+    'image/png': { extension: '.png', valid: (file) => file.length >= 8 && file.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')) },
+    'image/gif': { extension: '.gif', valid: (file) => ['GIF87a', 'GIF89a'].includes(file.toString('ascii', 0, 6)) },
+    'image/webp': { extension: '.webp', valid: (file) => file.length >= 12 && file.toString('ascii', 0, 4) === 'RIFF' && file.toString('ascii', 8, 12) === 'WEBP' },
+    'video/mp4': { extension: '.mp4', valid: (file) => file.length >= 12 && file.toString('ascii', 4, 8) === 'ftyp' },
+    'video/webm': { extension: '.webm', valid: (file) => file.length >= 4 && file.subarray(0, 4).equals(Buffer.from('1a45dfa3', 'hex')) }
+};
 
 // --- 2. GLOBAL QUEUE STATE ---
 function createDefaultTicketSequences() {
@@ -145,6 +157,61 @@ function getLocalSessionEmail(req) {
         return null;
     }
     return session.email;
+}
+
+function readKioskMedia() {
+    try {
+        const media = JSON.parse(fs.readFileSync(KIOSK_MEDIA_MANIFEST, 'utf8'));
+        if (!Array.isArray(media)) throw new Error('Kiosk media manifest must contain an array');
+        return media;
+    } catch (error) {
+        if (error.code === 'ENOENT') return [];
+        throw error;
+    }
+}
+
+function writeKioskMedia(media) {
+    fs.mkdirSync(path.dirname(KIOSK_MEDIA_MANIFEST), { recursive: true });
+    const temporaryPath = `${KIOSK_MEDIA_MANIFEST}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+    fs.writeFileSync(temporaryPath, JSON.stringify(media, null, 2), 'utf8');
+    fs.renameSync(temporaryPath, KIOSK_MEDIA_MANIFEST);
+}
+
+function formatKioskMedia(media) {
+    return media.map((item) => {
+        const type = KIOSK_MEDIA_TYPES[item.type];
+        if (!type || !/^[a-f0-9]{32}$/.test(item.id)) throw new Error('Invalid item in kiosk media manifest');
+        return {
+            id: item.id,
+            name: item.name,
+            type: item.type,
+            url: `/uploads/kiosk-media/${item.id}${type.extension}`,
+            uploadedAt: item.uploadedAt
+        };
+    });
+}
+
+function getKioskMediaName(encodedName) {
+    let name;
+    try {
+        name = decodeURIComponent(encodedName || '');
+    } catch {
+        return null;
+    }
+    return path.posix.basename(name.replace(/\\/g, '/'))
+        .replace(/[\u0000-\u001f\u007f]/g, '')
+        .trim()
+        .slice(0, 120) || 'Kiosk media';
+}
+
+async function requireLocalAdmin(req, res, next) {
+    const email = getLocalSessionEmail(req);
+    if (!email) return res.status(401).json({ success: false, error: 'Admin login required' });
+    const account = await db.collection('employee_accounts').findOne({ email });
+    if (!account || account.role !== 'admin') {
+        return res.status(403).json({ success: false, error: 'Administrator access required' });
+    }
+    next();
 }
 
 function validateStrongPassword(password) {
@@ -396,6 +463,7 @@ app.get('/stats_Dashboard.html', async (req, res) => {
     res.sendFile(path.join(__dirname, 'public', 'stats_Dashboard.html'));
 });
 
+app.use('/uploads/kiosk-media', express.static(KIOSK_MEDIA_DIRECTORY, { immutable: true, maxAge: '1d' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 const departmentMap = {
@@ -425,6 +493,86 @@ app.get('/api/config', (req, res) => {
         localMode: LOCAL_MODE,
         defaultLocalAdminEmail: LOCAL_MODE ? LOCAL_ADMIN_EMAIL : undefined
     });
+});
+
+app.get('/api/kiosk-media', (req, res) => {
+    try {
+        res.setHeader('Cache-Control', 'no-store');
+        res.json({ success: true, media: formatKioskMedia(readKioskMedia()) });
+    } catch (error) {
+        console.error('Failed to read kiosk media:', error);
+        res.status(500).json({ success: false, error: 'Failed to load kiosk media' });
+    }
+});
+
+app.post('/api/kiosk-media', requireLocalAdmin, express.raw({ type: '*/*', limit: '100mb' }), (req, res) => {
+    const file = req.body;
+    const contentType = String(req.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    const mediaType = KIOSK_MEDIA_TYPES[contentType];
+    if (!Buffer.isBuffer(file) || !file.length) {
+        return res.status(400).json({ success: false, error: 'Choose a non-empty image or video file' });
+    }
+    if (!mediaType) {
+        return res.status(415).json({ success: false, error: 'Use JPEG, PNG, GIF, WebP, MP4, or WebM media' });
+    }
+    if (!mediaType.valid(file)) {
+        return res.status(400).json({ success: false, error: 'The file content does not match its media type' });
+    }
+
+    const name = getKioskMediaName(req.get('x-original-name'));
+    if (!name) return res.status(400).json({ success: false, error: 'Invalid file name' });
+
+    let createdFile;
+    try {
+        const media = readKioskMedia();
+        if (media.length >= KIOSK_MEDIA_LIMIT) {
+            return res.status(400).json({ success: false, error: `A maximum of ${KIOSK_MEDIA_LIMIT} kiosk media files is allowed` });
+        }
+
+        const id = crypto.randomBytes(16).toString('hex');
+        const fileName = `${id}${mediaType.extension}`;
+        fs.mkdirSync(KIOSK_MEDIA_DIRECTORY, { recursive: true });
+        const filePath = path.join(KIOSK_MEDIA_DIRECTORY, fileName);
+        fs.writeFileSync(filePath, file, { flag: 'wx' });
+        createdFile = filePath;
+        const item = { id, name, type: contentType, uploadedAt: new Date().toISOString() };
+        media.push(item);
+        writeKioskMedia(media);
+        io.emit('kiosk_media_updated');
+        res.status(201).json({ success: true, media: formatKioskMedia([item])[0] });
+    } catch (error) {
+        if (createdFile && fs.existsSync(createdFile)) fs.unlinkSync(createdFile);
+        console.error('Failed to save kiosk media:', error);
+        res.status(500).json({ success: false, error: 'Failed to save kiosk media' });
+    }
+});
+
+app.delete('/api/kiosk-media/:id', requireLocalAdmin, (req, res) => {
+    if (!/^[a-f0-9]{32}$/.test(req.params.id)) {
+        return res.status(400).json({ success: false, error: 'Invalid kiosk media ID' });
+    }
+
+    try {
+        const media = readKioskMedia();
+        const index = media.findIndex((item) => item.id === req.params.id);
+        if (index === -1) return res.status(404).json({ success: false, error: 'Kiosk media not found' });
+
+        const [item] = media.splice(index, 1);
+        const type = KIOSK_MEDIA_TYPES[item.type];
+        if (!type) throw new Error('Invalid item in kiosk media manifest');
+        const filePath = path.join(KIOSK_MEDIA_DIRECTORY, `${item.id}${type.extension}`);
+        try {
+            fs.unlinkSync(filePath);
+        } catch (error) {
+            if (error.code !== 'ENOENT') throw error;
+        }
+        writeKioskMedia(media);
+        io.emit('kiosk_media_updated');
+        res.json({ success: true });
+    } catch (error) {
+        console.error('Failed to delete kiosk media:', error);
+        res.status(500).json({ success: false, error: 'Failed to delete kiosk media' });
+    }
 });
 
 app.post('/api/local-login', async (req, res) => {

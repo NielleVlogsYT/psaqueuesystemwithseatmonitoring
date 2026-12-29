@@ -265,6 +265,87 @@ const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, char => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
 }[char]));
 
+const kioskMediaFiles = document.getElementById('kioskMediaFiles');
+const kioskMediaList = document.getElementById('kioskMediaList');
+const kioskMediaStatus = document.getElementById('kioskMediaStatus');
+
+async function refreshKioskMedia() {
+    const response = await fetch('/api/kiosk-media', { cache: 'no-store' });
+    const data = await response.json();
+    if (!response.ok || !Array.isArray(data.media)) throw new Error(data.error || 'Unable to load kiosk media');
+    kioskMediaList.innerHTML = data.media.length ? data.media.map((item) => `
+        <article class="kiosk-media-item">
+            ${item.type.startsWith('video/')
+                ? `<video class="kiosk-media-preview" src="${escapeHtml(item.url)}" controls preload="metadata"></video>`
+                : `<img class="kiosk-media-preview" src="${escapeHtml(item.url)}" alt="${escapeHtml(item.name)}">`}
+            <p title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</p>
+            <button type="button" class="kiosk-media-delete" data-media-id="${escapeHtml(item.id)}">Remove</button>
+        </article>`).join('') : '<p>No kiosk media uploaded yet.</p>';
+}
+
+kioskMediaList.addEventListener('click', async (event) => {
+    const button = event.target.closest('.kiosk-media-delete');
+    if (!button || !confirm('Remove this item from the kiosk idle display?')) return;
+    button.disabled = true;
+    try {
+        const response = await fetch(`/api/kiosk-media/${encodeURIComponent(button.dataset.mediaId)}`, { method: 'DELETE' });
+        const data = await response.json();
+        if (!response.ok || !data.success) throw new Error(data.error || 'Unable to remove kiosk media');
+        kioskMediaStatus.textContent = 'Kiosk media removed.';
+        await refreshKioskMedia();
+    } catch (error) {
+        button.disabled = false;
+        kioskMediaStatus.textContent = error.message;
+        console.error('Failed to remove kiosk media:', error);
+    }
+});
+
+document.getElementById('uploadKioskMedia').addEventListener('click', async () => {
+    const files = Array.from(kioskMediaFiles.files || []);
+    if (!files.length) {
+        kioskMediaStatus.textContent = 'Choose one or more picture or video files first.';
+        return;
+    }
+
+    const button = document.getElementById('uploadKioskMedia');
+    button.disabled = true;
+    let uploaded = 0;
+    try {
+        for (const file of files) {
+            if (file.size > 100 * 1024 * 1024) throw new Error(`${file.name} exceeds the 100 MB file limit`);
+            const response = await fetch('/api/kiosk-media', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': file.type,
+                    'X-Original-Name': encodeURIComponent(file.name)
+                },
+                body: file
+            });
+            const data = await response.json();
+            if (!response.ok || !data.success) throw new Error(data.error || `Unable to upload ${file.name}`);
+            uploaded++;
+        }
+        kioskMediaStatus.textContent = `Uploaded ${uploaded} file${uploaded === 1 ? '' : 's'} to the kiosk.`;
+    } catch (error) {
+        kioskMediaStatus.textContent = `Upload stopped after ${uploaded} file${uploaded === 1 ? '' : 's'}: ${error.message}`;
+        console.error('Failed to upload kiosk media:', error);
+    } finally {
+        button.disabled = false;
+        kioskMediaFiles.value = '';
+        try {
+            await refreshKioskMedia();
+        } catch (error) {
+            kioskMediaStatus.textContent = error.message;
+            console.error('Failed to refresh kiosk media list:', error);
+        }
+    }
+});
+
+refreshKioskMedia().catch((error) => {
+    kioskMediaStatus.textContent = error.message;
+    console.error('Failed to load kiosk media list:', error);
+});
+
 const getRoleBadge = (role) => {
     const roleMap = {
         admin:      { bg: '#dbeafe', color: '#1e40af', label: 'Admin' },

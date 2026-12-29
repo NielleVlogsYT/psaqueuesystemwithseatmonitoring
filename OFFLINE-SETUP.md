@@ -6,19 +6,21 @@ No internet connection, cloud account, or email service is required. Browser lib
 
 ## MySQL database
 
-PSA Queuing stores its data in the local MySQL server (MySQL Server must be installed and running on this PC). Set the connection in `start_psa_queuing_local.bat`, or as Windows environment variables:
+PSA Queuing stores its data in the local MySQL server (MySQL Server must be installed and running on this PC). Put the login in a file named `.env` in the project folder, for example `MYSQL_PASSWORD='your password'`. Git ignores that file; never write the password in a tracked file. Windows environment variables with the same names take priority:
 
 | Variable | Default |
 | --- | --- |
 | `MYSQL_HOST` | `127.0.0.1` |
 | `MYSQL_PORT` | `3306` |
 | `MYSQL_USER` | `root` |
-| `MYSQL_PASSWORD` | 'Crestia09' |
+| `MYSQL_PASSWORD` | none, set it in `.env` |
 | `MYSQL_DATABASE` | `psa_queuing` |
 
 The database and its tables are created automatically on first start. If `data/psa-queuing-local.json` exists, its accounts and history are copied into MySQL once on that first start; the JSON file itself is left untouched. Each collection is a table (`employee_accounts`, `ticket_logs`, `master_history`, `auth_logs`, `system_state`) with one row per record in the `doc` JSON column.
 
 To go back to the JSON file, set `PSA_DB_DRIVER=json`.
+
+To change the passwords, stop PSA Queuing and run `tools/reset-mysql-root.ps1` from an Administrator PowerShell. It asks for a new root password, gives the `psa` user a random one, and saves that login in `.env`.
 
 ## First login
 
@@ -31,17 +33,21 @@ These defaults apply when creating the local administrator for the first time. E
 
 Keep the host PC running. Connect controllers, tablets, kiosks, and displays to the same router, Wi-Fi, or Ethernet LAN; the router does not need internet service. Open the LAN address printed by the launcher, using its displayed port. Allow the Node.js server through Windows Firewall on the private network if prompted. `localhost` refers to the device you are using, so use the host PC's LAN address on other devices.
 
+## Kiosk idle display
+
+Sign in as an administrator, open **Settings → Kiosk Idle Display**, and upload one or more JPEG, PNG, GIF, WebP, MP4, or WebM files (up to 100 MB each). After five minutes without touch or keyboard activity, the kiosk shows idle media; tap anywhere to return to ticketing. Images rotate every 8 seconds; videos play through, then advance. Open kiosks pick up uploads and removals automatically. Media is stored locally in `public/uploads/kiosk-media` with its list in `data/kiosk-media.json`; include both in backups.
+
 ## Voice announcements
 
 Enable audio on the queue display. Announcements use only installed local speech voices. The display PC needs an offline Windows speech voice; install the desired language voice before disconnecting from the internet. If no local voice exists, the display reports that condition and continues showing tickets visually.
 
 ## Backups and moving to another PC
 
-Back up the MySQL database with `mysqldump -u root -p psa_queuing > psa_queuing_backup.sql`, and restore it with `mysql -u root -p psa_queuing < psa_queuing_backup.sql`. (When running with `PSA_DB_DRIVER=json`, stop the server and copy `data/psa-queuing-local.json` instead.) A damaged database now stops startup instead of silently replacing saved data.
+Back up the MySQL database with `mysqldump -u root -p psa_queuing > psa_queuing_backup.sql`, and restore it with `mysql -u root -p psa_queuing < psa_queuing_backup.sql`. (When running with `PSA_DB_DRIVER=json`, stop the server and copy `data/psa-queuing-local.json` instead.) Back up `data/kiosk-media.json` and `public/uploads/kiosk-media` as well. A damaged database now stops startup instead of silently replacing saved data.
 
 To move the system offline, copy the entire project folder, including `node_modules`, `public/vendor`, and your `data` folder. The destination PC must already have Node.js installed, or you must bring a Node.js offline installer. Do not run `npm install` on a disconnected PC; the copied dependencies are already included in this workspace.
 
-The alternative launcher in `executables` uses `executables/psa-queue-server`. Its application and browser assets are also updated. Keep the complete project when using it, since dependencies are resolved from the parent `node_modules`. Each launcher's database is stored under its own server folder; consistently use the same launcher to keep working with the same records. Cloud records are not automatically imported.
+The alternative launcher in `executables` runs the same server and pages with the JSON file instead of MySQL. Its records stay in `executables/psa-queue-server/data`, separate from the MySQL records, so consistently use the same launcher. Kiosk idle media is shared by both. Cloud records are not automatically imported.
 
 ## Maintenance
 

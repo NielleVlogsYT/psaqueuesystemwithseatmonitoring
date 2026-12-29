@@ -14,3 +14,4 @@ PSA_*_Logs_*.csv
 auth_logs.csv
 tools/android-kiosk/build/
 tools/android-kiosk/keys/
+uploads/

@@ -11,13 +11,8 @@ set LOCAL_ADMIN_EMAIL=admin@psa.local
 if "%LOCAL_ADMIN_PASSWORD%"=="" set LOCAL_ADMIN_PASSWORD=Admin@12345
 
 rem --- MySQL database settings ---
-rem Set MYSQL_PASSWORD as a Windows environment variable, or type it after the = below.
+rem The MySQL login (MYSQL_USER, MYSQL_PASSWORD) is read from the .env file in this folder.
 if "%PSA_DB_DRIVER%"=="" set PSA_DB_DRIVER=mysql
-if "%MYSQL_HOST%"=="" set MYSQL_HOST=127.0.0.1
-if "%MYSQL_PORT%"=="" set MYSQL_PORT=3306
-if "%MYSQL_USER%"=="" set MYSQL_USER=root
-if "%MYSQL_DATABASE%"=="" set MYSQL_DATABASE=psa_queuing
-if "%MYSQL_PASSWORD%"=="" set MYSQL_PASSWORD=Crestia09
 
 if not exist "server.js" (
     echo ERROR: server.js was not found in this folder.
@@ -59,7 +54,7 @@ echo Starting PSA Queuing local system...
 echo Local admin email: %LOCAL_ADMIN_EMAIL%
 echo Local admin password: %LOCAL_ADMIN_PASSWORD%
 echo Local port: %PORT%
-echo Database: %PSA_DB_DRIVER% (%MYSQL_USER%@%MYSQL_HOST%:%MYSQL_PORT%/%MYSQL_DATABASE%)
+echo Database: %PSA_DB_DRIVER%
 echo Log file: %~dp0local-server.log
 echo Node: %NODE_EXE%
 

@@ -313,6 +313,15 @@
                                     <button id="btnSignOut" class="btn-action btn-sys" style="padding: 8px 16px; margin: 0; width: auto;">Sign Out</button>
                                 </div>
                             </div>
+                            <div class="kiosk-media-manager">
+                                <h3>Kiosk Idle Display</h3>
+                                <p>Upload pictures or videos to rotate on the ticket kiosk while it is idle. Supports JPEG, PNG, GIF, WebP, MP4, and WebM files up to 100 MB each.</p>
+                                <label for="kioskMediaFiles">Choose media files</label>
+                                <input id="kioskMediaFiles" type="file" accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm" multiple>
+                                <button id="uploadKioskMedia" class="btn-action btn-role" type="button">Upload to kiosk</button>
+                                <p id="kioskMediaStatus" class="kiosk-media-status" role="status" aria-live="polite"></p>
+                                <div id="kioskMediaList" class="kiosk-media-list" aria-live="polite"></div>
+                            </div>
                         </div>
                     </div>
                 </div>

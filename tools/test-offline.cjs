@@ -46,6 +46,95 @@ test('queue speech chooses local voices instead of remote voices', () => {
     assert.equal(context.selectTargetDeviceVoice('en-US'), null);
 });
 
+test('kiosk shows uploaded media after five idle minutes and wakes on tap', async () => {
+    const timeouts = new Map();
+    const listeners = {};
+    const socketListeners = {};
+    let mediaLoads = 0;
+    let nextTimeoutId = 0;
+    const elements = {
+        kioskIdleScreen: { hidden: true, focus() {} },
+        kioskIdleImage: { hidden: true },
+        kioskIdleVideo: { hidden: true, pause() {}, load() {}, play: () => Promise.resolve() },
+        kioskHome: { hidden: false },
+        selectionOverlay: { style: {}, querySelectorAll: () => [] },
+        resultOverlay: { style: {}, querySelector: () => ({ focus() {} }) },
+        resultContent: { innerHTML: '' },
+        updatingTicketButton: { style: {} },
+        lcroTicketButton: { style: {} }
+    };
+    const context = {
+        io: () => ({ on: (name, listener) => { socketListeners[name] = listener; }, emit() {} }),
+        document: {
+            activeElement: null,
+            getElementById: id => elements[id],
+            querySelectorAll: () => [],
+            addEventListener: (name, listener) => { listeners[name] = listener; }
+        },
+        fetch: async () => {
+            mediaLoads++;
+            return { ok: true, json: async () => ({ media: [{ type: 'image/jpeg', url: '/uploads/kiosk-media/test.jpg' }] }) };
+        },
+        setTimeout: (callback, delay) => {
+            const id = ++nextTimeoutId;
+            timeouts.set(id, { callback, delay });
+            return id;
+        },
+        clearTimeout: id => timeouts.delete(id),
+        getComputedStyle: () => ({ display: 'block' }),
+        console,
+        Date,
+        Promise
+    };
+
+    vm.runInNewContext(fs.readFileSync(path.join(root, 'public/js/kiosk.js'), 'utf8'), context);
+    assert.ok(socketListeners.connect, `loads media on every connection`);
+    socketListeners.connect();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(elements.kioskHome.hidden, false, `starts on ticket selection`);
+    const idleTimer = [...timeouts.entries()].find(([, timer]) => timer.delay === 5 * 60 * 1000);
+    assert.ok(idleTimer, `starts a five-minute timer`);
+    timeouts.delete(idleTimer[0]);
+    idleTimer[1].callback();
+    assert.equal(elements.kioskIdleScreen.hidden, false, `shows uploaded media after timeout`);
+    assert.equal(elements.kioskHome.hidden, true, `hides ticket selection while idle`);
+    listeners.pointerdown();
+    assert.equal(elements.kioskIdleScreen.hidden, false, `keeps the idle screen up so the tap cannot reach a button below`);
+    context.showKioskHome();
+    assert.equal(elements.kioskIdleScreen.hidden, true, `hides media after tap`);
+    assert.equal(elements.kioskHome.hidden, false, `returns to ticket selection after tap`);
+    socketListeners.connect();
+    assert.equal(mediaLoads, 2, `reloads media after reconnecting`);
+});
+
+test('kiosk ignores a cancelled video but moves on when autoplay is blocked', async () => {
+    const html = fs.readFileSync(path.join(root, 'public/getTicketNumberV2.html'), 'utf8');
+    assert.match(html, /<section id="kioskIdleScreen"[^>]*\shidden[\s>]/, `idle screen starts hidden`);
+    for (const [name, delays] of [['AbortError', []], ['NotAllowedError', [8000]]]) {
+        const timers = [];
+        const played = [];
+        const video = { pause() {}, load() {}, play() { played.push(this.src); return Promise.reject(Object.assign(new Error(name), { name })); } };
+        const context = {
+            io: () => ({ on() {} }),
+            document: { getElementById: id => id === 'kioskIdleVideo' ? video : {}, querySelectorAll: () => [], addEventListener() {} },
+            fetch: () => new Promise(() => {}),
+            setTimeout: (callback, delay) => timers.push(delay),
+            clearTimeout() {},
+            console: { warn() {}, error() {} }
+        };
+        vm.runInNewContext(fs.readFileSync(path.join(root, 'public/js/kiosk.js'), 'utf8') + `
+            kioskMedia = [{ type: 'video/mp4', url: 'a' }, { type: 'video/mp4', url: 'b' }];
+            isKioskActive = false;
+            // Cap the calls so a regression fails instead of hanging.
+            const showOnce = showIdleMedia; let calls = 0;
+            showIdleMedia = () => { if (++calls < 5) showOnce(); };
+            showIdleMedia();`, context);
+        await new Promise(resolve => setImmediate(resolve));
+        assert.deepEqual(played, ['a'], `${name} does not skip ahead`);
+        assert.deepEqual(timers, delays, `${name} timers`);
+    }
+});
+
 test('local assets, accounts, queue operations and restart work without external connections', { timeout: 40000 }, async () => {
     await runOfflineScenario({ PSA_DB_DRIVER: 'json' });
 });
@@ -78,6 +167,8 @@ async function runOfflineScenario(databaseEnv) {
         child = spawn(process.execPath, ['--require', path.join(__dirname, 'offline-network-guard.cjs'), 'server.js'], {
             cwd: root, windowsHide: true,
             env: { ...process.env, PORT: '0', HOST: '127.0.0.1', LOCAL_DB_PATH: database,
+                KIOSK_MEDIA_MANIFEST: path.join(temporary, 'kiosk-media.json'),
+                KIOSK_MEDIA_DIRECTORY: path.join(temporary, 'kiosk-media-files'),
                 LOCAL_MODE: '0', PSA_LOCAL_MODE: '0',
                 LOCAL_ADMIN_EMAIL: 'offline@test.local', LOCAL_ADMIN_PASSWORD: 'OfflineTest123!', ...databaseEnv },
             stdio: ['ignore', 'pipe', 'pipe']
@@ -120,6 +211,23 @@ async function runOfflineScenario(databaseEnv) {
         const adminLogin = await post('/api/local-login', { email: 'offline@test.local', password: 'OfflineTest123!' });
         assert.equal((await adminLogin.json()).success, true);
         const adminCookie = adminLogin.headers.get('set-cookie').split(';')[0];
+        const kioskMedia = await fetch(base + '/api/kiosk-media');
+        assert.deepEqual((await kioskMedia.json()).media, []);
+        const png = Buffer.from('89504e470d0a1a0a', 'hex');
+        const upload = (headers, body = png) => fetch(base + '/api/kiosk-media', {
+            method: 'POST', headers: { 'Content-Type': 'image/png', 'X-Original-Name': 'poster.png', ...headers }, body
+        });
+        assert.equal((await upload({})).status, 401);
+        assert.equal((await upload({ Cookie: adminCookie }, Buffer.from('not a PNG'))).status, 400);
+        const mediaUpload = await upload({ Cookie: adminCookie });
+        assert.equal(mediaUpload.status, 201);
+        const uploadedMedia = (await mediaUpload.json()).media;
+        assert.equal(uploadedMedia.name, 'poster.png');
+        assert.equal(fs.readFileSync(path.join(temporary, 'kiosk-media-files', `${uploadedMedia.id}.png`)).toString('hex'), png.toString('hex'));
+        const servedMedia = await fetch(base + uploadedMedia.url);
+        assert.equal(servedMedia.status, 200);
+        assert.equal(servedMedia.headers.get('content-type'), 'image/png');
+        assert.deepEqual(Buffer.from(await servedMedia.arrayBuffer()), png);
         await post('/api/set-role', { email: 'edit@test.local', role: 'controller', localPassword: 'InitialTest123!' });
         await post('/api/set-role', { email: 'staff@test.local', role: 'controller', localPassword: 'StaffTest123!' });
         const staffLogin = await post('/api/local-login', { email: 'staff@test.local', password: 'StaffTest123!' });
@@ -201,6 +309,21 @@ async function runOfflineScenario(databaseEnv) {
         assert.equal((await fetch(base + '/api/daily-transactions')).status, 200);
         await stop();
         await start();
+        const restartedAdminLogin = await post('/api/local-login', { email: 'offline@test.local', password: 'OfflineTest123!' });
+        const restartedAdminCookie = restartedAdminLogin.headers.get('set-cookie').split(';')[0];
+        const restartedStaffLogin = await post('/api/local-login', { email: 'staff@test.local', password: 'StaffTest123!' });
+        const restartedStaffCookie = restartedStaffLogin.headers.get('set-cookie').split(';')[0];
+        const persistedMedia = await (await fetch(base + '/api/kiosk-media')).json();
+        assert.equal(persistedMedia.media.length, 1);
+        assert.equal(persistedMedia.media[0].id, uploadedMedia.id);
+        assert.equal((await fetch(base + `/api/kiosk-media/${uploadedMedia.id}`, {
+            method: 'DELETE', headers: { Cookie: restartedStaffCookie }
+        })).status, 403);
+        assert.equal((await fetch(base + `/api/kiosk-media/${uploadedMedia.id}`, {
+            method: 'DELETE', headers: { Cookie: restartedAdminCookie }
+        })).status, 200);
+        assert.deepEqual((await (await fetch(base + '/api/kiosk-media')).json()).media, []);
+        assert.equal(fs.existsSync(path.join(temporary, 'kiosk-media-files', `${uploadedMedia.id}.png`)), false);
         assert.equal((await (await post('/api/local-login', { email: 'staff@test.local', password: 'StaffTest123!' })).json()).success, true);
         socket = io(base, { transports: ['websocket'], autoConnect: false });
         await event('connect', () => socket.connect());
