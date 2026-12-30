@@ -347,7 +347,7 @@
                 localStorage.setItem('psa_admin_token', user.email);
                 localStorage.setItem('psa_role', user.role);
 
-                const targetUrl = user.role === 'admin' ? "admin_dashboard.html" : "queue-control.html";
+                const targetUrl = ['admin', 'superadmin'].includes(user.role) ? "admin_dashboard.html" : "queue-control.html";
                 
                 document.getElementById('successModalMessage').innerText = 'Account successfully logged in.';
                 document.getElementById('loginSuccessModal').classList.add('active');

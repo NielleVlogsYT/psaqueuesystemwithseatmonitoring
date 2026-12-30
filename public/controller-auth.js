@@ -47,7 +47,7 @@ function registerActiveUser({ email, role, pageLocation }) {
     authSocket.emit('register_active_user', { email, role, location: pageLocation });
 }
 
-export async function initControllerSession({ elementId, pageLocation, allowedRoles = ['controller', 'admin'], redirectUrl = '/login.html', dept = null, windowKey = null }) {
+export async function initControllerSession({ elementId, pageLocation, allowedRoles = ['controller', 'admin', 'superadmin'], redirectUrl = '/login.html', dept = null, windowKey = null }) {
     const user = getLocalSession();
     if (!user || !user.email) {
         window.location.href = redirectUrl;

@@ -27,7 +27,7 @@ To change the passwords, stop PSA Queuing and run `tools/reset-mysql-root.ps1` f
 - Email: `admin@psa.local`
 - Initial password: `Admin@12345`
 
-These defaults apply when creating the local administrator for the first time. Existing local accounts and passwords remain in place. Change the initial password using the account password controls. Create staff accounts from the administrator dashboard; provide their credentials directly, because welcome emails and email password resets are unavailable offline.
+These defaults apply when creating the local administrator for the first time. Existing local accounts and passwords remain in place. Change the initial password using the account password controls. This account is a super admin. Only super admins see **User Management** and **Session Control**; administrators keep everything else on the dashboard. Create staff accounts from the super admin's dashboard; provide their credentials directly, because welcome emails and email password resets are unavailable offline.
 
 The server checks the login for every staff and admin action. Only taking a ticket at the kiosk and viewing the public display work without one. A login lasts 12 hours and ends when the server restarts; staff then return to the login page, and the queue is kept.
 

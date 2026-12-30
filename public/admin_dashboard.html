@@ -30,11 +30,11 @@
                     <i class="bx bx-bar-chart-alt-2"></i>
                     <span class="nav-text">Statistics</span>
                 </button>
-                <button type="button" class="sidebar-icon" title="User Management" data-section="usermanagement" id="createUsersLink">
+                <button type="button" class="sidebar-icon" title="User Management" data-section="usermanagement" id="createUsersLink" data-super-admin hidden>
                     <i class="bx bx-user-plus"></i>
                     <span class="nav-text">User Management</span>
                 </button>
-                <button type="button" class="sidebar-icon" title="Session Control" data-section="controls">
+                <button type="button" class="sidebar-icon" title="Session Control" data-section="controls" data-super-admin hidden>
                     <i class="bx bx-user-check"></i>
                     <span class="nav-text">Session Control</span>
                 </button>
@@ -103,6 +103,7 @@
                         <div class="button-row">
                             <button id="btnBan" class="btn-action btn-danger">Ban User</button>
                             <button id="btnMakeAdmin" class="btn-action btn-secondary">Make Admin</button>
+                            <button id="btnMakeSuperAdmin" class="btn-action btn-secondary">Make Super Admin</button>
                         </div>
                         <div id="accessStatus" class="status-msg" role="status"></div>
                     </div>
@@ -118,7 +119,7 @@
                             <button type="button" class="user-management-tab" aria-pressed="false" data-user-tab="accounts">User Accounts</button>
                         </div>
                         <div id="createAccountPanel">
-                            <iframe src="createusers.html" title="Create Account"></iframe>
+                            <iframe id="createAccountFrame" title="Create Account"></iframe>
                         </div>
                         <div id="userAccountsPanel" hidden>
                             <h2>User Accounts</h2>
@@ -312,6 +313,26 @@
                                 </div>
                             </div>
                             <div class="setting-item">
+                                <div class="setting-icon"><i class="bx bx-image"></i></div>
+                                <div class="setting-details">
+                                    <h4>Kiosk Idle Display</h4>
+                                    <p>Choose the pictures and videos shown while the ticket kiosk is idle</p>
+                                </div>
+                                <div class="setting-action">
+                                    <button id="btnManageKioskMedia" class="btn-action btn-secondary">Manage</button>
+                                </div>
+                            </div>
+                            <div class="setting-item">
+                                <div class="setting-icon"><i class="bx bx-tv"></i></div>
+                                <div class="setting-details">
+                                    <h4>TV Footer Announcements</h4>
+                                    <p>Edit the lines that scroll along the bottom of the TV display</p>
+                                </div>
+                                <div class="setting-action">
+                                    <button id="btnManageAnnouncements" class="btn-action btn-secondary">Manage</button>
+                                </div>
+                            </div>
+                            <div class="setting-item">
                                 <div class="setting-icon"><i class="bx bx-log-out"></i></div>
                                 <div class="setting-details">
                                     <h4>Sign Out</h4>
@@ -320,23 +341,6 @@
                                 <div class="setting-action">
                                     <button id="btnSignOut" class="btn-action btn-secondary">Sign Out</button>
                                 </div>
-                            </div>
-                            <div class="kiosk-media-manager">
-                                <h3>Kiosk Idle Display</h3>
-                                <p>Upload pictures or videos to rotate on the ticket kiosk while it is idle. Supports JPEG, PNG, GIF, WebP, MP4, and WebM files up to 100 MB each.</p>
-                                <label for="kioskMediaFiles">Choose media files</label>
-                                <input id="kioskMediaFiles" type="file" accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm" multiple>
-                                <button id="uploadKioskMedia" class="btn-action" type="button">Upload to kiosk</button>
-                                <p id="kioskMediaStatus" class="kiosk-media-status" role="status" aria-live="polite"></p>
-                                <div id="kioskMediaList" class="kiosk-media-list" aria-live="polite"></div>
-                            </div>
-                            <div class="kiosk-media-manager">
-                                <h3>TV Footer Announcements</h3>
-                                <p>These lines scroll along the bottom of the TV display, from top to bottom of this list. Up to 20 lines of 200 characters each.</p>
-                                <ol id="announcementList" class="announcement-list"></ol>
-                                <button id="addAnnouncement" class="btn-action btn-secondary" type="button" disabled>Add line</button>
-                                <button id="saveAnnouncements" class="btn-action" type="button" disabled>Save to TV</button>
-                                <p id="announcementStatus" class="kiosk-media-status" role="status" aria-live="polite"></p>
                             </div>
                         </div>
                     </div>
@@ -506,6 +510,41 @@
 
                     <div class="modal-actions">
                         <button class="modal-btn btn-cancel" id="btnCancelPrivacy">Close</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="modal-overlay" id="kioskMediaModal" role="dialog" aria-modal="true" aria-labelledby="kioskMediaTitle">
+                <div class="modal-box modal-wide">
+                    <button class="modal-close-btn" id="btnCloseKioskMediaTop" aria-label="Close">&times;</button>
+                    <div class="modal-icon"><i class="bx bx-image"></i></div>
+                    <h2 id="kioskMediaTitle" class="modal-title">Kiosk Idle Display</h2>
+                    <p class="modal-text">Upload pictures or videos to rotate on the ticket kiosk while it is idle. Supports JPEG, PNG, GIF, WebP, MP4, and WebM files up to 100 MB each.</p>
+                    <div class="kiosk-media-manager">
+                        <label for="kioskMediaFiles">Choose media files</label>
+                        <input id="kioskMediaFiles" type="file" accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm" multiple>
+                        <button id="uploadKioskMedia" class="btn-action" type="button">Upload to kiosk</button>
+                        <p id="kioskMediaStatus" class="kiosk-media-status" role="status" aria-live="polite"></p>
+                        <div id="kioskMediaList" class="kiosk-media-list" aria-live="polite"></div>
+                    </div>
+                    <div class="modal-actions">
+                        <button class="modal-btn btn-cancel" id="btnCloseKioskMedia">Close</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="modal-overlay" id="announcementsModal" role="dialog" aria-modal="true" aria-labelledby="announcementsTitle">
+                <div class="modal-box modal-wide">
+                    <button class="modal-close-btn" id="btnCloseAnnouncementsTop" aria-label="Close">&times;</button>
+                    <div class="modal-icon"><i class="bx bx-tv"></i></div>
+                    <h2 id="announcementsTitle" class="modal-title">TV Footer Announcements</h2>
+                    <p class="modal-text">These lines scroll along the bottom of the TV display, from top to bottom of this list. Up to 20 lines of 200 characters each.</p>
+                    <ol id="announcementList" class="announcement-list"></ol>
+                    <button id="addAnnouncement" class="btn-action btn-secondary" type="button" disabled>Add line</button>
+                    <p id="announcementStatus" class="kiosk-media-status" role="status" aria-live="polite"></p>
+                    <div class="modal-actions">
+                        <button class="modal-btn btn-cancel" id="btnCloseAnnouncements">Close</button>
+                        <button id="saveAnnouncements" class="modal-btn" type="button" disabled>Save to TV</button>
                     </div>
                 </div>
             </div>

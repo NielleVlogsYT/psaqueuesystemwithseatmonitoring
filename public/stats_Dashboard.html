@@ -560,7 +560,7 @@
                 lcro: 'LCRO'
             })[getClientCategory(entry, department)];
             fetch('/api/get-role', { method: 'POST' }).then(res => res.json()).then(({ role }) => {
-                if (role !== 'admin') window.location.href = '/login.html';
+                if (!['admin', 'superadmin'].includes(role)) window.location.href = '/login.html';
             }).catch(error => console.error('Unable to check login:', error));
             window.socket = typeof io !== 'undefined' ? io() : { on: (event, callback) => { console.warn(`Socket server client missing offline mode active for target event handler: ${event}`); } };
 

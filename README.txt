@@ -40,8 +40,12 @@ SYSTEM COMPONENTS
 USER ROLES
 ============================================================
 
-Administrator
+Super Admin
+- Everything an Administrator can do
 - Manage users
+- Sign staff out, ban users and change roles
+
+Administrator
 - Monitor queue operations
 - View statistics
 - Access logs
@@ -230,7 +234,7 @@ Local PSA Queuing Mode
 ----------------------
 Use start_psa_queuing_local.bat to run PSA Queuing from the local PC/LAN without MongoDB Atlas.
 
-Default local admin:
+Default local admin (Super Admin):
 Email: admin@psa.local
 Password: Admin@12345
 

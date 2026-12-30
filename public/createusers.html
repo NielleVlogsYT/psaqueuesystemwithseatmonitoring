@@ -389,6 +389,7 @@
                             <select id="userRole">
                                 <option value="controller">Queue Staff</option>
                                 <option value="admin">System Admin</option>
+                                <option value="superadmin">Super Admin</option>
                             </select>
                         </div>
                     </div>
@@ -439,8 +440,8 @@
         const appConfig = await fetch('/api/config').then(res => res.json()).catch(() => ({ localMode: true }));
         document.title = `${appConfig.systemName || 'PSA Queuing'} - Create User`;
 
-        // Security check: Ensure the person viewing this is actually logged in as admin
-        if(localStorage.getItem('psa_role') !== 'admin') {
+        // Security check: Ensure the person viewing this is actually logged in as super admin
+        if(localStorage.getItem('psa_role') !== 'superadmin') {
             alert("Unauthorized Access. Redirecting to login.");
             window.location.href = "login.html";
         }

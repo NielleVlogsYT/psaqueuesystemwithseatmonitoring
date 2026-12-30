@@ -243,13 +243,22 @@ async function requireLocalLogin(req, res, next) {
     next();
 }
 
-async function requireLocalAdmin(req, res, next) {
-    const account = await getLocalAccount(req);
-    if (!account) return res.status(401).json({ success: false, error: 'Admin login required' });
-    if (account.role !== 'admin') {
-        return res.status(403).json({ success: false, error: 'Administrator access required' });
-    }
+const ADMIN_ROLES = ['admin', 'superadmin'];
+
+const requireRole = (roles, error) => async (req, res, next) => {
+    req.account = await getLocalAccount(req);
+    if (!req.account) return res.status(401).json({ success: false, error: 'Admin login required' });
+    if (!roles.includes(req.account.role)) return res.status(403).json({ success: false, error });
     next();
+};
+const requireLocalAdmin = requireRole(ADMIN_ROLES, 'Administrator access required');
+const requireSuperAdmin = requireRole(['superadmin'], 'Super admin access required');
+
+// Super admins cannot demote, ban or delete themselves, so at least one always remains.
+function refuseOwnAccount(req, res, next) {
+    const email = String(req.params.email || req.body?.email || '').trim().toLowerCase();
+    if (email !== req.account.email.toLowerCase()) return next();
+    res.status(400).json({ success: false, error: 'You cannot change your own access or delete your own account.' });
 }
 
 function validateStrongPassword(password) {
@@ -274,7 +283,7 @@ async function ensureLocalAdminAccount() {
     const existing = await db.collection('employee_accounts').findOne({ email: LOCAL_ADMIN_EMAIL });
     const adminProfile = {
         email: LOCAL_ADMIN_EMAIL,
-        role: 'admin',
+        role: 'superadmin',
         firstName: 'Local',
         lastName: 'Administrator',
         employeeId: 'LOCAL-ADMIN',
@@ -297,6 +306,12 @@ async function ensureLocalAdminAccount() {
             { $set: { ...adminProfile, passwordHash: hashPassword(LOCAL_ADMIN_PASSWORD) } }
         );
         console.log(`🔐 Local admin password initialized: ${LOCAL_ADMIN_EMAIL}`);
+    } else if (existing.role === 'admin') {
+        // Installs from before the super admin role still have this account as a plain admin.
+        await db.collection('employee_accounts').updateOne(
+            { email: LOCAL_ADMIN_EMAIL },
+            { $set: { role: 'superadmin', updatedAt: new Date() } }
+        );
     }
 }
 
@@ -824,7 +839,7 @@ app.post('/api/send-welcome-email', async (req, res) => {
 
 
 // PRE-FLIGHT CHECK: Duplicate validation
-app.post('/api/check-user-exists', requireLocalAdmin, async (req, res) => {
+app.post('/api/check-user-exists', requireSuperAdmin, async (req, res) => {
     try {
         const { email, employeeId } = req.body;
         
@@ -846,7 +861,7 @@ app.param('folder', (req, res, next, folder) => {
     res.status(404).json({ success: false, error: 'Unknown log' });
 });
 
-app.get('/api/system-logs/roles', async (req, res) => {
+app.get('/api/system-logs/roles', requireSuperAdmin, async (req, res) => {
     try {
         if (!db) return res.status(500).json({ success: false, error: "Database offline" });
         const roles = (await db.collection('employee_accounts').find({}).toArray()).map(sanitizeEmployeeAccount);
@@ -856,15 +871,9 @@ app.get('/api/system-logs/roles', async (req, res) => {
     }
 });
 
-app.post('/api/update-user', async (req, res) => {
+app.post('/api/update-user', requireSuperAdmin, async (req, res) => {
     try {
         if (!LOCAL_MODE) return res.status(404).json({ success: false, error: 'Local account updates are disabled' });
-        const adminEmail = getLocalSessionEmail(req);
-        if (!adminEmail) return res.status(401).json({ success: false, error: 'Administrator login required' });
-
-        const admin = await db.collection('employee_accounts').findOne({ email: adminEmail });
-        if (!admin || admin.role !== 'admin') return res.status(403).json({ success: false, error: 'Administrator access required' });
-
         const oldEmail = String(req.body?.oldEmail || '').trim();
         const email = String(req.body?.email || '').trim();
         const password = String(req.body?.password || '');
@@ -908,11 +917,11 @@ app.post('/api/get-role', async (req, res) => {
         let finalRole = user.role;
 
         if (masterAdmins.includes(email)) {
-            finalRole = 'admin';
-            if (user.role !== 'admin') {
+            finalRole = 'superadmin';
+            if (user.role !== 'superadmin') {
                 await db.collection('employee_accounts').updateOne(
                     { email: email },
-                    { $set: { role: 'admin', updatedAt: new Date() } }
+                    { $set: { role: 'superadmin', updatedAt: new Date() } }
                 );
             }
         }
@@ -936,7 +945,7 @@ app.get('/api/get-employee', requireLocalLogin, async (req, res) => {
         
         const userEmail = req.query.email;
         if (!userEmail) return res.status(400).json({ success: false, message: "Email is required" });
-        if (userEmail !== req.account.email && req.account.role !== 'admin') {
+        if (userEmail !== req.account.email && !ADMIN_ROLES.includes(req.account.role)) {
             return res.status(403).json({ success: false, message: "Administrator access required" });
         }
 
@@ -955,7 +964,7 @@ app.get('/api/get-employee', requireLocalLogin, async (req, res) => {
     }
 });
 
-app.post('/api/set-role', requireLocalAdmin, async (req, res) => {
+app.post('/api/set-role', requireSuperAdmin, refuseOwnAccount, async (req, res) => {
     const body = { ...req.body };
     if (LOCAL_MODE && body.localPassword) {
         body.passwordHash = hashPassword(body.localPassword);
@@ -973,7 +982,7 @@ app.post('/api/set-role', requireLocalAdmin, async (req, res) => {
     res.json({ success: true });
 });
 
-app.post('/api/ban-user', requireLocalAdmin, async (req, res) => {
+app.post('/api/ban-user', requireSuperAdmin, refuseOwnAccount, async (req, res) => {
     try {
         const { email } = req.body;
         await db.collection('employee_accounts').updateOne(
@@ -986,7 +995,7 @@ app.post('/api/ban-user', requireLocalAdmin, async (req, res) => {
     }
 });
 
-app.delete('/api/delete-user/:email', requireLocalAdmin, async (req, res) => {
+app.delete('/api/delete-user/:email', requireSuperAdmin, refuseOwnAccount, async (req, res) => {
     try {
         if (!db) return res.status(500).json({ success: false, error: "Database offline" });
         const emailToDelete = req.params.email;
@@ -1526,14 +1535,17 @@ app.get('/api/admin-dashboard-summary', async (req, res) => {
 // --- 6. SOCKET.IO ---
 // The kiosk and public display never log in; every other event needs a staff login.
 const PUBLIC_EVENTS = ['issue_ticket', 'request_queue_update'];
-const ADMIN_EVENTS = ['reset_system', 'reset_queues', 'reset_Dailyqueues', 'kick_user'];
+const ADMIN_EVENTS = ['reset_system', 'reset_queues', 'reset_Dailyqueues'];
+const SUPER_ADMIN_EVENTS = ['kick_user'];
 
 io.on('connection', (socket) => {
     socket.use(async ([event], next) => {
         if (PUBLIC_EVENTS.includes(event)) return next();
         try {
             const account = await getLocalAccount(socket.handshake);
-            if (!account || (ADMIN_EVENTS.includes(event) && account.role !== 'admin')) {
+            if (!account
+                || (ADMIN_EVENTS.includes(event) && !ADMIN_ROLES.includes(account.role))
+                || (SUPER_ADMIN_EVENTS.includes(event) && account.role !== 'superadmin')) {
                 return socket.emit('login_required');
             }
             socket.data.email = account.email;

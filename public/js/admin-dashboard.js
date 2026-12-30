@@ -21,6 +21,7 @@ const socket = io();
 socket.on('login_required', () => { window.location.href = '/login.html'; });
 
 const user = auth.currentUser;
+let isSuperAdmin = false;
 if (!user) {
     window.location.href = "login.html";
 } else {
@@ -33,10 +34,18 @@ if (!user) {
         body: JSON.stringify({ email: user.email })
     });
     const data = await response.json();
-    if (data.role !== 'admin') {
+    if (!['admin', 'superadmin'].includes(data.role)) {
         alert("Unauthorized.");
         await signOut();
         window.location.href = "login.html";
+    }
+    localStorage.setItem('psa_role', data.role);
+    isSuperAdmin = data.role === 'superadmin';
+    if (isSuperAdmin) {
+        document.getElementById('adminEmailDisplay').innerText = `Super Admin: ${user.email}`;
+        document.querySelectorAll('[data-super-admin]').forEach(el => { el.hidden = false; });
+        // Loaded here, not in the HTML: this page sends anyone but a super admin back to login.
+        document.getElementById('createAccountFrame').src = 'createusers.html';
     }
 }
 
@@ -80,14 +89,14 @@ document.getElementById('btnKick').addEventListener('click', () => {
     setTimeout(() => document.getElementById('kickStatus').innerText = '', 4000);
 });
 
-const handleAccessChange = async (endpoint, successMsg) => {
+const handleAccessChange = async (endpoint, successMsg, role) => {
     const email = document.getElementById('accessEmail').value;
     const status = document.getElementById('accessStatus');
     status.className = "status-msg text-error";
     if (!email) return status.innerText = "Please enter an email.";
 
     try {
-        const bodyData = endpoint === '/api/set-role' ? { email, role: 'admin' } : { email };
+        const bodyData = role ? { email, role } : { email };
         const response = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(bodyData) });
         const data = await response.json();
         
@@ -111,7 +120,12 @@ document.getElementById('btnBan').addEventListener('click', () => {
 });
 document.getElementById('btnMakeAdmin').addEventListener('click', () => {
     showConfirmModal('makeAdmin', () => {
-        handleAccessChange('/api/set-role', "User promoted to Admin.");
+        handleAccessChange('/api/set-role', "User role changed to Admin.", 'admin');
+    }, document.getElementById('accessEmail').value);
+});
+document.getElementById('btnMakeSuperAdmin').addEventListener('click', () => {
+    showConfirmModal('makeSuperAdmin', () => {
+        handleAccessChange('/api/set-role', "User role changed to Super Admin.", 'superadmin');
     }, document.getElementById('accessEmail').value);
 });
 document.getElementById('btnResetQueues').addEventListener('click', () => {
@@ -197,6 +211,7 @@ function showConfirmModal(type, onConfirm, email) {
         resetDailyQueues: { title: 'Resetting Today\'s Queues to 0', text: 'Are you sure you want to reset today\'s queues to 0? Today\'s ticket logs are permanently deleted.', icon: 'fas fa-calendar-day', danger: true },
         banUser: { title: 'Banning a User', text: 'Are you sure you want to ban this user?', icon: 'fas fa-user-slash', danger: true },
         makeAdmin: { title: 'Changing User Role to Admin', text: 'Are you sure you want to change this user role to admin?', icon: 'fas fa-user-shield' },
+        makeSuperAdmin: { title: 'Changing User Role to Super Admin', text: 'Are you sure you want to make this user a super admin? They will be able to manage accounts and sign staff out.', icon: 'fas fa-user-shield' },
         deleteUser: { title: 'Delete User', text: 'Are you sure you want to delete this user?', icon: 'fas fa-user-times', danger: true },
         removeAnnouncement: { title: 'Remove Announcement', text: 'Remove this line from the list? The TV changes when you press Save to TV.', icon: 'fas fa-trash', danger: true }
     };
@@ -499,7 +514,7 @@ const loadCreatedAccounts = async () => {
                             if (result.success) {
                                 loadCreatedAccounts(); 
                             } else {
-                                alert('Failed to delete user.');
+                                alert(result.error || 'Failed to delete user.');
                             }
                         } catch (err) {
                             console.error(err);
@@ -814,7 +829,7 @@ socket.on('reset_Dailyqueues_success', () => {
 });
 
 // --- INITIALIZERS ---
-loadCreatedAccounts();
+if (isSuperAdmin) loadCreatedAccounts();
 loadSystemLogs();
 
 // --- NAVIGATION ROUTING LOGIC ---
@@ -923,6 +938,23 @@ document.getElementById('btnCancelPrivacyTop').addEventListener('click', () => p
 
 document.getElementById('btnCancelPrivacy').addEventListener('click', () => privacyModal.classList.remove('active'));
 
+const kioskMediaModal = document.getElementById('kioskMediaModal');
+
+document.getElementById('btnManageKioskMedia').addEventListener('click', () => kioskMediaModal.classList.add('active'));
+
+document.getElementById('btnCloseKioskMediaTop').addEventListener('click', () => kioskMediaModal.classList.remove('active'));
+
+document.getElementById('btnCloseKioskMedia').addEventListener('click', () => kioskMediaModal.classList.remove('active'));
+
+// Closing keeps unsaved lines, so reopening shows them with the "Not on the TV yet" note.
+const announcementsModal = document.getElementById('announcementsModal');
+
+document.getElementById('btnManageAnnouncements').addEventListener('click', () => announcementsModal.classList.add('active'));
+
+document.getElementById('btnCloseAnnouncementsTop').addEventListener('click', () => announcementsModal.classList.remove('active'));
+
+document.getElementById('btnCloseAnnouncements').addEventListener('click', () => announcementsModal.classList.remove('active'));
+
 document.getElementById('btnSignOut').addEventListener('click', () => {
     showConfirmModal('exit', async () => {
         try {
@@ -953,5 +985,6 @@ document.getElementById('btnSignOut').addEventListener('click', () => {
 
 document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
-    document.querySelectorAll('.modal-overlay.active, .modal-blur-overlay.active').forEach(modal => modal.classList.remove('active'));
+    // Top modal only: the confirm box opens over the announcements modal.
+    [...document.querySelectorAll('.modal-overlay.active, .modal-blur-overlay.active')].pop()?.classList.remove('active');
 });

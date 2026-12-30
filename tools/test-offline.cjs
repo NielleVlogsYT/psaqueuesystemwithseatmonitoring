@@ -271,8 +271,28 @@ async function runOfflineScenario(databaseEnv) {
         assert.equal((await get('/api/get-employee?email=offline@test.local')).status, 401);
         assert.equal((await get('/api/get-employee?email=offline@test.local', staffCookie)).status, 403);
         assert.equal((await get('/api/get-employee?email=staff@test.local', staffCookie)).status, 200);
+        await post('/api/set-role', { email: 'plainadmin@test.local', role: 'admin', localPassword: 'PlainTest123!' }, adminCookie);
+        const plainCookie = await login('plainadmin@test.local', 'PlainTest123!');
+        for (const [url, method] of [['/api/set-role', 'POST'], ['/api/ban-user', 'POST'], ['/api/check-user-exists', 'POST'],
+            ['/api/update-user', 'POST'], ['/api/delete-user/nobody@test.local', 'DELETE'], ['/api/system-logs/roles', 'GET']]) {
+            const response = method === 'POST' ? await post(url, { email: 'plainadmin@test.local', role: 'superadmin' }, plainCookie) : await get(url, plainCookie, method);
+            assert.equal(response.status, 403, `${method} ${url} needs a super admin`);
+        }
+        assert.equal((await get('/api/system-logs/ticket_logs', plainCookie)).status, 200, 'admins keep the logs');
+        const plain = await connect(plainCookie);
+        try {
+            await event('login_required', () => plain.emit('kick_user', 'staff@test.local'), undefined, plain);
+            await event('reset_queues_success', () => plain.emit('reset_queues'), undefined, plain);
+        } finally { plain.disconnect(); }
+        for (const response of [
+            await post('/api/set-role', { email: 'offline@test.local', role: 'admin' }, adminCookie),
+            await post('/api/ban-user', { email: 'Offline@test.local' }, adminCookie),
+            await get('/api/delete-user/offline@test.local', adminCookie, 'DELETE')
+        ]) assert.equal(response.status, 400, 'super admins cannot lock themselves out');
         const roleOf = async (email, cookie) => (await (await post('/api/get-role', { email }, cookie)).json()).role;
         assert.equal(await roleOf('offline@test.local'), 'unauthorized');
+        assert.equal(await roleOf('offline@test.local', adminCookie), 'superadmin');
+        assert.equal(await roleOf('plainadmin@test.local', plainCookie), 'admin');
         assert.equal(await roleOf('offline@test.local', staffCookie), 'controller', 'role comes from the login, not the request');
 
         const { label } = await event('ticket_assigned', () => kiosk.emit('issue_ticket', { dept: 'civil' }), undefined, kiosk);
@@ -474,9 +494,14 @@ async function runOfflineScenario(databaseEnv) {
         assert.equal((await fetch(`${base}/api/system-logs/ticket_logs?startDate=${phToday}&endDate=2020-01-01`, adminHeaders)).status, 400);
         assert.equal((await fetch(base + '/api/daily-transactions')).status, 200);
         await stop();
+        if (databaseEnv.PSA_DB_DRIVER === 'json') {
+            // Installs from before the super admin role store the built-in account as a plain admin.
+            fs.writeFileSync(database, fs.readFileSync(database, 'utf8').replace('"role": "superadmin"', '"role": "admin"'));
+        }
         await start();
         const restartedAdminLogin = await post('/api/local-login', { email: 'offline@test.local', password: 'OfflineTest123!' });
         const restartedAdminCookie = restartedAdminLogin.headers.get('set-cookie').split(';')[0];
+        assert.equal((await restartedAdminLogin.json()).user.role, 'superadmin', 'the built-in admin is upgraded at startup');
         const restartedStaffLogin = await post('/api/local-login', { email: 'staff@test.local', password: 'StaffTest123!' });
         const restartedStaffCookie = restartedStaffLogin.headers.get('set-cookie').split(';')[0];
         const persistedMedia = await (await fetch(base + '/api/kiosk-media')).json();
