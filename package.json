@@ -15,7 +15,7 @@
   "description": "",
   "main": "server.js",
   "scripts": {
-    "test": "node --test tools/test-offline.cjs tools/test-ticket-status.cjs",
+    "test": "node --test tools/test-offline.cjs tools/test-ticket-status.cjs tools/test-stats.cjs",
     "start": "node server.js"
   },
   "keywords": [],

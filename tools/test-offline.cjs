@@ -475,6 +475,8 @@ async function runOfflineScenario(databaseEnv) {
         assert.equal(summary.monthlyCivil[currentPhMonth], 0);
         const logs = await (await fetch(base + '/api/system-logs/ticket_logs', adminHeaders)).json();
         assert.match(JSON.stringify(logs), /COMPLETED/);
+        const timeOf = action => new Date(logs.logs.find(log => log.action === action && log.label === first.label).iso_timestamp).getTime();
+        assert.ok(timeOf('ASSIGNED') > timeOf('ISSUED'), 'the call keeps its own time, not the issue time');
         const defaultLines = await getAnnouncements();
         assert.equal(defaultLines.length, 5);
         assert.match(defaultLines[0], /^Welcome to Philippine Statistics Authority/);

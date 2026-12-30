@@ -398,10 +398,12 @@ function scheduleMidnightReset() {
 async function logEvent(collectionName, data) {
     if (!db) return;
     try {
+        // After ...data: a ticket carries its own issue time, which must not replace the time of this event.
+        const now = new Date();
         const entry = {
-            timestamp_readable: new Date().toLocaleString('en-PH', { timeZone: PH_SG_TIME_ZONE }),
-            iso_timestamp: new Date(),
-            ...data
+            ...data,
+            timestamp_readable: now.toLocaleString('en-PH', { timeZone: PH_SG_TIME_ZONE }),
+            iso_timestamp: now
         };
         await db.collection(collectionName).insertOne(entry);
         if (collectionName === 'ticket_logs') {
