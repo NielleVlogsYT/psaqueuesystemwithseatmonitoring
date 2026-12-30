@@ -451,6 +451,23 @@ async function saveCurrentState() {
     } catch (err) { console.error("Save state failed:", err); }
 }
 
+// Each window keeps the times of its last completed tickets in queueStore, so the average survives a restart and the daily reset.
+const SERVICE_TIMES_KEPT = 20;
+
+function recordServiceTime(dept, window, ticket) {
+    if (!ticket.calledAt) return;
+    queueStore.serviceTimes ??= {};
+    const times = queueStore.serviceTimes[`${dept}:${window}`] ??= [];
+    times.push(Date.now() - ticket.calledAt);
+    if (times.length > SERVICE_TIMES_KEPT) times.shift();
+    delete ticket.calledAt; // a second press on Completed must not count twice
+}
+
+function getAverageServiceMs(dept, window) {
+    const times = queueStore.serviceTimes?.[`${dept}:${window}`];
+    return times ? times.reduce((sum, time) => sum + time, 0) / times.length : null;
+}
+
 function cancelRequeueTimer(ticketLabel) {
     if (!ticketLabel) return;
     if (requeueTimers[ticketLabel]) {
@@ -1321,6 +1338,8 @@ io.on('connection', (socket) => {
             delete ticket.requeueTime;
             ticket.status = 'SERVING';
             ticket.window = window;
+            ticket.calledAt = Date.now();
+            ticket.averageServiceMs = getAverageServiceMs(dept, window);
             queueStore.currentServing[dept][window] = ticket;
             
             await logEvent('ticket_logs', { ...ticket, action: 'ASSIGNED', window });
@@ -1335,6 +1354,7 @@ io.on('connection', (socket) => {
         const ticket = queueStore.currentServing[dept][window];
         if (ticket) {
             cancelRequeueTimer(ticket.label);
+            recordServiceTime(dept, window, ticket);
 
             io.emit('stop_voice', { ticketLabel: ticket.label });
 

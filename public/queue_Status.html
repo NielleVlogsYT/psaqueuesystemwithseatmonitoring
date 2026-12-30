@@ -257,6 +257,14 @@
             white-space: nowrap;
         }
 
+        .next-estimate {
+            min-height: 2.4em; /* keeps the number in place while no ticket is served */
+            font-size: clamp(1rem, 1.2vw, 1.4rem);
+            font-weight: 700;
+            line-height: 1.2;
+        }
+        .next-estimate strong { display: block; font-weight: 900; }
+
         /* Neon Indicators per Status Rule */
         .window-card.closing { opacity: 1.0; }
         .window-card.closing .ticket-number { color: var(--text-muted); text-shadow: none; }
@@ -461,8 +469,9 @@
                    The width shares match the longest labels: NID-R-000 and LCRO-Client-000. */
                 .window-card { container-type: size; padding: 6vh 10px 1vh; --one-line: 17.8cqw; --two-lines: 28.8cqw; }
                 #card-civ-w1, #card-civ-w2 { --one-line: 11.3cqw; --two-lines: 14.8cqw; }
-                .ticket-number { font-size: max(min(var(--one-line), 95cqh), min(var(--two-lines), 49cqh)); }
+                .ticket-number { font-size: max(min(var(--one-line), 65cqh), min(var(--two-lines), 33cqh)); }
                 .window-card.closed .ticket-number { font-size: min(3.5vw, 24cqw, 50cqh); }
+                .next-estimate { font-size: min(1.2vw, 6.6cqw, 14cqh); }
             }
             .win-title { top: 1.5vh; left: 14px; font-size: min(1.35vw, 2.6vh); white-space: nowrap; }
             #card-nid-prio .win-title, #card-nid-prio .win-title i { font-size: min(0.9vw, 1.7vh); }
@@ -531,7 +540,7 @@
             <div class="header-title-container">
                 <h2>Philippine Statistics Authority</h2> 
                 <h4>Provincial Statistical Office - Bulacan </h4> 
-                <div style="color: var(--psa-gold); font-weight: 800; font-size: 1.1rem; letter-spacing: 1px;"></div>
+                <div id="voice-notice" role="status" style="color: var(--psa-gold); font-weight: 800; font-size: 1.1rem; letter-spacing: 1px;" hidden>No voice on this computer. Calls are shown only.</div>
             </div>
         </div>
         <div class="clock-container">
@@ -548,18 +557,22 @@
                     <div class="window-card active-blue closed" id="card-nid-w1">
                         <div class="win-title"><i class="fas fa-desktop"></i> Window 1</div>
                         <div class="ticket-number" id="nid-w1">CLOSED</div>
+                        <div class="next-estimate"></div>
                     </div>
                     <div class="window-card active-blue closed" id="card-nid-w2">
                         <div class="win-title"><i class="fas fa-desktop"></i> Window 2</div>
                         <div class="ticket-number" id="nid-w2">CLOSED</div>
+                        <div class="next-estimate"></div>
                     </div>
                     <div class="window-card active-blue closed" id="card-nid-w3">
                         <div class="win-title"><i class="fas fa-desktop"></i> Window 3</div>
                         <div class="ticket-number" id="nid-w3">CLOSED</div>
+                        <div class="next-estimate"></div>
                     </div>
                     <div class="window-card active-priority closed" id="card-nid-prio">
                         <div class="win-title"><i class="fas fa-star"></i> Priority Window</div>
                         <div class="ticket-number" id="nid-prio">CLOSED</div>
+                        <div class="next-estimate"></div>
                     </div>
                 </div>
             </div>
@@ -584,10 +597,12 @@
                     <div class="window-card active-blue closed" id="card-civ-w1">
                         <div class="win-title"><i class="fas fa-desktop"></i> Window 1</div>
                         <div class="ticket-number" id="civ-window-1">CLOSED</div>
+                        <div class="next-estimate"></div>
                     </div>
                     <div class="window-card active-blue closed" id="card-civ-w2">
                         <div class="win-title"><i class="fas fa-desktop"></i> Window 2</div>
                         <div class="ticket-number" id="civ-window-2">CLOSED</div>
+                        <div class="next-estimate"></div>
                     </div>
                 </div>
             </div>
@@ -653,8 +668,20 @@
         return true;
     }
 
+    // Brave crashes completely when asked to speak on a PC without voices.
+    // Only Brave is checked: Chrome's list can stay empty after a start although it speaks.
+    function canSpeak() {
+        const safe = !navigator.brave || window.speechSynthesis.getVoices().length > 0;
+        document.getElementById('voice-notice').hidden = safe;
+        return safe;
+    }
+
     function speakNext() {
         if (speaking || !speechQueue.length) return;
+        if (!canSpeak()) {
+            speechQueue.length = 0;
+            return;
+        }
         const call = speechQueue.shift();
         const finish = () => {
             if (speaking !== call) return;
@@ -724,6 +751,13 @@
         updateNumber('nid-prio', serving.national?.priorityWindow?.label, 'National ID Priority Window', activeWindows.national.priorityWindow, 'card-nid-prio');
         updateNumber('civ-window-1', formatCivilRegistrationLabel(serving.civil?.window1?.label), 'Civil Registration Window 1', activeWindows.civil.window1, 'card-civ-w1');
         updateNumber('civ-window-2', formatCivilRegistrationLabel(serving.civil?.window2?.label), 'Civil Registration Window 2', activeWindows.civil.window2, 'card-civ-w2');
+
+        updateEstimate('card-nid-w1', serving.national?.window1);
+        updateEstimate('card-nid-w2', serving.national?.window2);
+        updateEstimate('card-nid-w3', serving.national?.window3);
+        updateEstimate('card-nid-prio', serving.national?.priorityWindow);
+        updateEstimate('card-civ-w1', serving.civil?.window1);
+        updateEstimate('card-civ-w2', serving.civil?.window2);
 
         isFirstUpdate = false;
 
@@ -902,7 +936,9 @@
     }
 
     if (speechSupported()) {
-        window.speechSynthesis.onvoiceschanged = () => { selectTargetDeviceVoice(targetSystemLocale); };
+        window.speechSynthesis.getVoices(); // browsers load the list after the first request
+        window.speechSynthesis.onvoiceschanged = canSpeak;
+        setTimeout(canSpeak, 2000); // warns staff before the first call
     }
 
     function announceWindowOpen(windowName) {
@@ -951,6 +987,13 @@
             }
         });
         renderQueueState(latestQueueState);
+    }
+
+    // The window's average time per completed ticket; "--" until it has completed one.
+    function updateEstimate(cardId, ticket) {
+        const average = ticket?.averageServiceMs;
+        const time = average ? `${Math.max(1, Math.round(average / 60000))} min` : '--';
+        document.querySelector(`#${cardId} .next-estimate`).innerHTML = ticket ? `Estimated Time for next ticket: <strong>${time}</strong>` : '';
     }
 
     function updateNumber(id, val, windowName, isActive, cardId) {

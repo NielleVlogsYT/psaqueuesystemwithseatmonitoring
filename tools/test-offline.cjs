@@ -456,6 +456,7 @@ async function runOfflineScenario(databaseEnv) {
         assert.ok(ticket);
         state = await event('queue_update', () => socket.emit('assign_ticket', { dept: 'national', window: 'window1', ticketId: ticket.id }), state => state.currentServing.national.window1?.label === first.label);
         assert.equal(state.currentServing.national.window1.label, first.label);
+        assert.equal(state.currentServing.national.window1.averageServiceMs, null, 'no estimate before the first completed ticket');
         state = await event('queue_update', () => socket.emit('complete_ticket', { dept: 'national', window: 'window1' }));
         assert.equal(state.currentServing.national.window1, null);
         const logs = await (await fetch(base + '/api/system-logs/ticket_logs', adminHeaders)).json();
@@ -517,6 +518,17 @@ async function runOfflineScenario(databaseEnv) {
         assert.equal((await fetch(base + '/api/announcements')).status, 500);
         const next = await event('ticket_assigned', () => socket.emit('issue_ticket', { dept: 'national' }));
         assert.notEqual(next.label, first.label);
+        const assignNext = async window => {
+            const { waitingQueue } = await event('queue_update', () => socket.emit('request_queue_update'));
+            const { id } = waitingQueue.national.find(ticket => ticket.label === next.label);
+            const { currentServing } = await event('queue_update', () => socket.emit('assign_ticket', { dept: 'national', window, ticketId: id }), state => state.currentServing.national[window]);
+            return currentServing.national[window].averageServiceMs;
+        };
+        const average = await assignNext('window1');
+        assert.ok(average > 0 && average < 40000, 'the average of completed tickets survives a restart');
+        await event('queue_update', () => socket.emit('requeue_ticket', { dept: 'national', window: 'window1' }), state => !state.currentServing.national.window1);
+        assert.equal(await assignNext('window2'), null, 'each window has its own average');
+        await event('queue_update', () => socket.emit('terminate_ticket', { dept: 'national', window: 'window2' }), state => !state.currentServing.national.window2);
         const currentLogs = async () => (await (await fetch(base + '/api/system-logs/ticket_logs', { headers: { Cookie: restartedAdminCookie } })).json()).logs;
         assert.deepEqual((await currentLogs()).filter(log => log.action === 'ISSUED').map(log => log.label).reverse(), [first.label, next.label], 'records survive a restart');
         const typeOf = async label => (await currentLogs()).find(log => log.label === label).customerType;

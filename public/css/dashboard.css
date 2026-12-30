@@ -333,7 +333,63 @@ body.controller-mode {
     color: #64748b;
 }
 
+/* Long queues scroll inside their list instead of stretching the page. */
+.controller-mode .queue-section {
+    flex: 1;
+    min-height: 0;
+}
+
+.controller-mode .ticket-scroll {
+    min-height: 0;
+    padding-right: 8px;
+}
+
+.controller-mode .ticket-scroll::-webkit-scrollbar {
+    width: 10px;
+}
+
+.controller-mode .ticket-scroll::-webkit-scrollbar-track {
+    background: #dbe3ee;
+    border-radius: 5px;
+}
+
+.controller-mode .ticket-scroll::-webkit-scrollbar-thumb {
+    min-height: 40px;
+    background: #7088ad;
+    border-radius: 5px;
+}
+
+.controller-mode .ticket-scroll::-webkit-scrollbar-thumb:hover {
+    background: var(--psa-blue);
+}
+
+@media (min-width: 901px) {
+    /* The tickets do not count toward the row height, so the panel fills the window and no more. */
+    .controller-mode .tickets-panel {
+        contain: size;
+    }
+
+    /* Tighter spacing so a whole ticket fits in each list on a 1366x768 laptop. */
+    .controller-mode .tickets-panel.dual-queue {
+        gap: 12px;
+        padding: 16px;
+    }
+
+    .controller-mode .queue-section {
+        gap: 0;
+        padding: 14px 16px;
+    }
+
+    .controller-mode .ticket-card {
+        padding: 14px;
+    }
+}
+
 @media (max-width: 900px) {
+    .controller-mode .ticket-scroll {
+        max-height: 60vh;
+    }
+
     .controller-mode .content-grid {
         flex-direction: column;
         padding: 0 12px 12px;
