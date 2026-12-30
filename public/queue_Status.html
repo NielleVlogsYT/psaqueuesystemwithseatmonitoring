@@ -618,19 +618,14 @@
 <script>
     const socket = io();
 
-    let currentlySpeakingTicket = null;
+    let isFirstUpdate = true;
     let latestQueueState = null;
     let activeWindows = {
         national: { window1: false, window2: false, window3: false, priorityWindow: false },
         civil: { window1: false, window2: false }
     };
 
-    socket.on('stop_voice', (data) => {
-        if (speechSupported() && currentlySpeakingTicket === normalizeTicketKey(data.ticketLabel)) {
-            window.speechSynthesis.cancel();
-            currentlySpeakingTicket = null;
-        }
-    });
+    socket.on('stop_voice', (data) => stopTicketVoice(data.ticketLabel));
 
     let targetSystemLocale = 'en-US';
 
@@ -642,45 +637,72 @@
         return String(ticketLabel || '').trim().replace(/^CIVILREG/i, 'CR').replace(/\s+/g, '').toUpperCase();
     }
 
+    const speechQueue = [];
+    const SPEECH_LIMIT_MS = 20000; // some browsers never report the end of a voice
+    let speaking = null;
+
+    // Calls wait their turn, so two windows calling together are both heard.
     function speakUtterance({ phrase, locale, rate, ticketNumber = null }) {
         if (!speechSupported()) {
             console.warn('Text-to-speech is not available in this browser.');
             return false;
         }
+        if (speechQueue.some(call => call.phrase === phrase)) return true;
+        speechQueue.push({ phrase, locale, rate, ticketKey: ticketNumber ? normalizeTicketKey(ticketNumber) : null });
+        speakNext();
+        return true;
+    }
+
+    function speakNext() {
+        if (speaking || !speechQueue.length) return;
+        const call = speechQueue.shift();
+        const finish = () => {
+            if (speaking !== call) return;
+            clearTimeout(call.timer);
+            speaking = null;
+            speakNext();
+        };
 
         try {
-            if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
-                window.speechSynthesis.cancel();
-            }
-            window.speechSynthesis.resume();
-
-            const utterance = new SpeechSynthesisUtterance(phrase);
-            const voice = selectTargetDeviceVoice(locale);
+            const utterance = new SpeechSynthesisUtterance(call.phrase);
+            const voice = selectTargetDeviceVoice(call.locale);
             if (voice) utterance.voice = voice;
-            utterance.lang = locale;
-            utterance.rate = rate;
+            utterance.lang = call.locale;
+            utterance.rate = call.rate;
             utterance.pitch = 1.0;
-
-            currentlySpeakingTicket = ticketNumber ? normalizeTicketKey(ticketNumber) : null;
-            utterance.onend = () => {
-                if (!ticketNumber || currentlySpeakingTicket === normalizeTicketKey(ticketNumber)) {
-                    currentlySpeakingTicket = null;
-                }
-            };
+            utterance.onend = finish;
             utterance.onerror = (event) => {
-                console.warn('Speech synthesis error:', event.error || event);
-                if (event.error === 'canceled' || event.error === 'interrupted') return;
-                currentlySpeakingTicket = null;
-                console.warn('Voice could not start. Check the PC volume, output device, and browser speech permissions.');
+                if (event.error !== 'canceled' && event.error !== 'interrupted') {
+                    console.warn('Voice could not start. Check the PC volume, output device, and browser speech permissions.', event.error || event);
+                }
+                finish();
             };
 
+            call.utterance = utterance; // Chrome drops the end event of an utterance nothing refers to
+            call.timer = setTimeout(() => {
+                window.speechSynthesis.cancel();
+                finish();
+            }, SPEECH_LIMIT_MS);
+            speaking = call;
+            window.speechSynthesis.resume();
             window.speechSynthesis.speak(utterance);
-            return true;
         } catch (error) {
             console.error('Unable to speak queue announcement:', error);
-            currentlySpeakingTicket = null;
-            return false;
+            finish();
         }
+    }
+
+    // Only this ticket goes quiet; other windows' calls still play.
+    function stopTicketVoice(ticketLabel) {
+        const ticketKey = normalizeTicketKey(ticketLabel);
+        for (let i = speechQueue.length - 1; i >= 0; i--) {
+            if (speechQueue[i].ticketKey === ticketKey) speechQueue.splice(i, 1);
+        }
+        if (speaking?.ticketKey !== ticketKey) return;
+        clearTimeout(speaking.timer);
+        speaking = null;
+        window.speechSynthesis.cancel();
+        speakNext();
     }
 
     function updateTime() {
@@ -702,6 +724,8 @@
         updateNumber('nid-prio', serving.national?.priorityWindow?.label, 'National ID Priority Window', activeWindows.national.priorityWindow, 'card-nid-prio');
         updateNumber('civ-window-1', formatCivilRegistrationLabel(serving.civil?.window1?.label), 'Civil Registration Window 1', activeWindows.civil.window1, 'card-civ-w1');
         updateNumber('civ-window-2', formatCivilRegistrationLabel(serving.civil?.window2?.label), 'Civil Registration Window 2', activeWindows.civil.window2, 'card-civ-w2');
+
+        isFirstUpdate = false;
 
         const maxVisibleTickets = 6;
         const maxVisibleTicketsWithOverflow = 5;
@@ -943,7 +967,7 @@
         }
 
         if (!wasClosed && isClosed) {
-            if (speechSupported()) window.speechSynthesis.cancel();
+            stopTicketVoice(oldVal);
         }
 
         if (oldVal !== newVal) {
@@ -973,6 +997,8 @@
                 span.textContent = part;
                 return [document.createElement('wbr'), span];
             }));
+            // Opening the display shows calls made earlier; they are not announced again.
+            if (isFirstUpdate) return;
             if (isPlaceholder && wasClosed) {
                 announceWindowOpen(windowName);
             } else if (!isPlaceholder && !isClosed) {

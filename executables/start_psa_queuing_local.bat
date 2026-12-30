@@ -40,16 +40,19 @@ set PORT=
 for /l %%p in (3000,1,3010) do (
     netstat -ano | findstr /c:":%%p " | findstr /i "LISTENING" >nul
     if errorlevel 1 (
-        set PORT=%%p
-        goto :portFound
+        if not defined PORT set PORT=%%p
+    ) else (
+        rem A second server would hand out the same ticket numbers, so reuse the one that is running.
+        curl.exe -s -m 5 --noproxy * http://127.0.0.1:%%p/api/config 2>nul | findstr /c:"localMode" >nul
+        if not errorlevel 1 (
+            set PORT=%%p
+            echo PSA Queuing is already running. Opening it on port %%p...
+            goto :findAddress
+        )
     )
 )
 
-:portFound
 if "%PORT%"=="" set PORT=3000
-
-echo localhost:%PORT%> "%~dp0psa-queuing.url.txt"
-echo localhost:%PORT%> "%~dp0psa-queue.url.txt"
 
 echo Starting PSA Queuing local system...
 echo Local admin email: %LOCAL_ADMIN_EMAIL%
@@ -74,6 +77,10 @@ if errorlevel 1 (
     pause
     exit /b 1
 )
+
+:findAddress
+echo localhost:%PORT%> "%~dp0psa-queuing.url.txt"
+echo localhost:%PORT%> "%~dp0psa-queue.url.txt"
 
 echo Finding local IP address...
 for /f "usebackq tokens=*" %%a in (`powershell -NoProfile -ExecutionPolicy Bypass -Command "$ip = (Get-CimInstance Win32_NetworkAdapterConfiguration | Where-Object { $_.IPEnabled -and $_.DefaultIPGateway } | ForEach-Object { $_.IPAddress } | Where-Object { $_ -match '^\d+\.\d+\.\d+\.\d+$' } | Select-Object -First 1); if ($ip) { $ip }"`) do (
