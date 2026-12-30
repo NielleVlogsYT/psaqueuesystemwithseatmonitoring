@@ -27,7 +27,12 @@ test('a new call waits for the one being spoken', () => {
     const spoken = [];
     let current = null;
     let timeLimit = null;
+    let voices = [{ name: 'Test voice' }];
+    const notice = { hidden: true };
+    const navigator = {};
     const context = {
+        navigator,
+        document: { getElementById: () => notice },
         console: { warn() {}, error() {} },
         setTimeout: run => { timeLimit = run; return 1; },
         clearTimeout: () => { timeLimit = null; },
@@ -36,6 +41,7 @@ test('a new call waits for the one being spoken', () => {
         normalizeTicketKey: label => String(label || '').replace(/^CIVILREG/i, 'CR').toUpperCase(),
         SpeechSynthesisUtterance: function (text) { this.text = text; },
         window: { speechSynthesis: {
+            getVoices: () => voices,
             resume() {},
             speak(utterance) { current = utterance; spoken.push(utterance.text); },
             cancel() { const stopped = current; current = null; stopped?.onerror({ error: 'interrupted' }); }
@@ -58,6 +64,23 @@ test('a new call waits for the one being spoken', () => {
     assert.equal(spoken.at(-1), 'NID-R-005', 'a voice that never reports its end does not block later calls');
     finish();
     assert.equal(spoken.length, 4, 'pressing repeat while a ticket still waits does not call it twice');
+
+    // Chrome can list no voices when it opens the display as it starts, and still speaks.
+    voices = [];
+    call('CR-R-006');
+    assert.equal(spoken.pop(), 'CR-R-006', 'Chrome speaks with an empty voice list');
+    finish();
+    assert.equal(notice.hidden, true);
+
+    // Brave closes completely when asked to speak on a computer without voices.
+    navigator.brave = {};
+    call('NID-R-006');
+    assert.equal(spoken.length, 4, 'nothing is spoken without a voice');
+    assert.equal(notice.hidden, false, 'the display says why it is silent');
+    voices = [{ name: 'Test voice' }];
+    call('NID-R-007');
+    assert.deepEqual(spoken.slice(4), ['NID-R-007'], 'later calls are heard once a voice is there, old ones are not');
+    assert.equal(notice.hidden, true);
 });
 
 test('a staff window registers again after a lost connection', async () => {
@@ -181,10 +204,16 @@ async function runFaults(databaseEnv) {
         await event(client, 'connect', () => client.connect());
         return client;
     }
-    function event(client, name, action) {
+    function event(client, name, action, accept = () => true) {
         return new Promise((resolve, reject) => {
             const timeout = setTimeout(() => reject(new Error(`Missing ${name}. ${output.slice(-600)}`)), 4000);
-            client.once(name, data => { clearTimeout(timeout); resolve(data); });
+            const listen = data => {
+                if (!accept(data)) return;
+                clearTimeout(timeout);
+                client.off(name, listen);
+                resolve(data);
+            };
+            client.on(name, listen);
             action();
         });
     }
@@ -229,7 +258,7 @@ async function runFaults(databaseEnv) {
         await event(reconnected, 'active_users_list', () => reconnected.emit('update_user_location', 'National ID - Window 1'));
         await event(reconnected, 'active_users_list', () => one.disconnect());
         await event(two, 'window_lock_error', () => open(two));
-        await event(two, 'active_users_list', () => reconnected.disconnect());
+        await event(two, 'active_users_list', () => reconnected.disconnect(), users => users.every(user => user.email !== 'one@test.local'));
         let refused = false;
         two.on('window_lock_error', () => { refused = true; });
         two.emit('register_controller_window', lock);
