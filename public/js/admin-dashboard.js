@@ -20,6 +20,16 @@ const signOut = async () => {
 const socket = io();
 socket.on('login_required', () => { window.location.href = '/login.html'; });
 
+const toast = document.getElementById('toast');
+let toastTimer;
+function showToast(message, isError = false) {
+    toast.textContent = message;
+    toast.classList.toggle('error', isError);
+    toast.classList.add('active');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove('active'), 5000);
+}
+
 const user = auth.currentUser;
 let isSuperAdmin = false;
 if (!user) {
@@ -78,6 +88,41 @@ socket.on('active_users_list', (users) => {
     `).join('');
 });
 
+// --- NOW SERVING BOARD ---
+let onlineUsers = null; // null until the server sends the list
+let queueState = null;
+
+function renderBoard() {
+    document.querySelectorAll('.board-lane').forEach(lane => {
+        const { queue, name: department } = lane.dataset;
+        lane.querySelector('.board-waiting strong').textContent = queueState?.waitingQueue?.[queue]?.length ?? '-';
+        lane.querySelectorAll('.board-window').forEach(tile => {
+            // Same location match as queue-control.html and queue_Status.html
+            const staff = onlineUsers?.find(({ location }) => {
+                const place = (location || '').toLowerCase();
+                return place.includes(department.toLowerCase()) && place.includes(tile.dataset.name.toLowerCase());
+            });
+            const ticket = queueState?.currentServing?.[queue]?.[tile.dataset.window]?.label;
+            const ticketText = queueState ? ticket || 'No ticket' : '-';
+            const ticketEl = tile.querySelector('strong');
+            if (ticketEl.textContent !== ticketText) {
+                ticketEl.textContent = ticketText;
+                ticketEl.animate({ opacity: [0, 1] }, 400);
+            }
+            tile.classList.toggle('is-staffed', Boolean(staff));
+            tile.classList.toggle('is-serving', Boolean(ticket));
+            tile.title = staff?.email || '';
+            tile.querySelector('.board-staff').textContent = !onlineUsers ? 'Connecting...' : staff ? staff.email.split('@')[0] : 'No staff';
+        });
+    });
+}
+
+socket.on('active_users_list', (users) => { onlineUsers = users || []; renderBoard(); });
+socket.on('queue_update', (state) => { queueState = state; renderBoard(); });
+socket.on('connect', () => socket.emit('request_queue_update'));
+socket.on('disconnect', () => { onlineUsers = queueState = null; renderBoard(); });
+socket.emit('request_queue_update');
+
 document.getElementById('btnKick').addEventListener('click', () => {
     const email = document.getElementById('kickEmail').value;
     const status = document.getElementById('kickStatus');
@@ -113,20 +158,29 @@ const handleAccessChange = async (endpoint, successMsg, role) => {
     setTimeout(() => status.innerText = '', 4000);
 };
 
+const confirmAccessChange = (type, onConfirm) => {
+    const input = document.getElementById('accessEmail');
+    if (input.value) return showConfirmModal(type, onConfirm, input.value);
+    const status = document.getElementById('accessStatus');
+    status.className = 'status-msg text-error';
+    status.innerText = 'Please enter an email.';
+    input.focus();
+};
+
 document.getElementById('btnBan').addEventListener('click', () => {
-    showConfirmModal('banUser', () => {
+    confirmAccessChange('banUser', () => {
         handleAccessChange('/api/ban-user', "User banned and kicked.");
-    }, document.getElementById('accessEmail').value);
+    });
 });
 document.getElementById('btnMakeAdmin').addEventListener('click', () => {
-    showConfirmModal('makeAdmin', () => {
+    confirmAccessChange('makeAdmin', () => {
         handleAccessChange('/api/set-role', "User role changed to Admin.", 'admin');
-    }, document.getElementById('accessEmail').value);
+    });
 });
 document.getElementById('btnMakeSuperAdmin').addEventListener('click', () => {
-    showConfirmModal('makeSuperAdmin', () => {
+    confirmAccessChange('makeSuperAdmin', () => {
         handleAccessChange('/api/set-role', "User role changed to Super Admin.", 'superadmin');
-    }, document.getElementById('accessEmail').value);
+    });
 });
 document.getElementById('btnResetQueues').addEventListener('click', () => {
     showConfirmModal('resetQueues', () => {
@@ -175,7 +229,8 @@ document.getElementById('btnLogout').addEventListener('click', (e) => {
     });
 });
 
-function showConfirmModal(type, onConfirm, email) {
+// subject replaces "this user" or "this range" in the question
+function showConfirmModal(type, onConfirm, subject) {
     let overlay = document.getElementById('custom-modal');
     if (!overlay) {
         overlay = document.createElement('div');
@@ -196,6 +251,7 @@ function showConfirmModal(type, onConfirm, email) {
                 </div>
             </div>`;
         document.body.appendChild(overlay);
+        watchModal(overlay);
         document.getElementById('btn-modal-cancel').addEventListener('click', closeConfirmModal);
         document.getElementById('btn-modal-close').addEventListener('click', closeConfirmModal);
     }
@@ -206,21 +262,25 @@ function showConfirmModal(type, onConfirm, email) {
     const confirmBtn = document.getElementById('modal-confirm-btn');
 
     const configs = {
-        exit: { title: 'Sign Out', text: 'Are you sure you want to sign out?', icon: 'fas fa-sign-out-alt' },
-        resetQueues: { title: 'Resetting All Queues to 0', text: 'Are you sure you want to reset all queues to 0? Every waiting ticket is cleared and the logs move to Master History.', icon: 'fas fa-sync-alt', danger: true },
-        resetDailyQueues: { title: 'Resetting Today\'s Queues to 0', text: 'Are you sure you want to reset today\'s queues to 0? Today\'s ticket logs are permanently deleted.', icon: 'fas fa-calendar-day', danger: true },
-        banUser: { title: 'Banning a User', text: 'Are you sure you want to ban this user?', icon: 'fas fa-user-slash', danger: true },
-        makeAdmin: { title: 'Changing User Role to Admin', text: 'Are you sure you want to change this user role to admin?', icon: 'fas fa-user-shield' },
-        makeSuperAdmin: { title: 'Changing User Role to Super Admin', text: 'Are you sure you want to make this user a super admin? They will be able to manage accounts and sign staff out.', icon: 'fas fa-user-shield' },
-        deleteUser: { title: 'Delete User', text: 'Are you sure you want to delete this user?', icon: 'fas fa-user-times', danger: true },
-        removeAnnouncement: { title: 'Remove Announcement', text: 'Remove this line from the list? The TV changes when you press Save to TV.', icon: 'fas fa-trash', danger: true }
+        exit: { title: 'Sign Out', text: 'Are you sure you want to sign out?', icon: 'fas fa-sign-out-alt', action: 'Sign Out' },
+        resetQueues: { title: 'Resetting All Queues to 0', text: 'Are you sure you want to reset all queues to 0? Every waiting ticket is cleared and the logs move to Master History.', icon: 'fas fa-sync-alt', danger: true, action: 'Reset All' },
+        resetDailyQueues: { title: 'Resetting Today\'s Queues to 0', text: 'Are you sure you want to reset today\'s queues to 0? Today\'s ticket logs are permanently deleted.', icon: 'fas fa-calendar-day', danger: true, action: 'Reset Today' },
+        banUser: { title: 'Banning a User', text: 'Are you sure you want to ban this user?', icon: 'fas fa-user-slash', danger: true, action: 'Ban User' },
+        makeAdmin: { title: 'Changing User Role to Admin', text: 'Are you sure you want to change this user role to admin?', icon: 'fas fa-user-shield', action: 'Make Admin' },
+        makeSuperAdmin: { title: 'Changing User Role to Super Admin', text: 'Are you sure you want to make this user a super admin? They will be able to manage accounts and sign staff out.', icon: 'fas fa-user-shield', action: 'Make Super Admin' },
+        deleteUser: { title: 'Delete User', text: 'Are you sure you want to delete this user?', icon: 'fas fa-user-times', danger: true, action: 'Delete User' },
+        removeAnnouncement: { title: 'Remove Announcement', text: 'Remove this line from the list? The TV changes when you press Save to TV.', icon: 'fas fa-trash', danger: true, action: 'Remove' },
+        deleteLog: { title: 'Delete Log Entry', text: 'Are you sure you want to delete this log entry? This cannot be undone.', icon: 'fas fa-trash', danger: true, action: 'Delete' },
+        deleteRange: { title: 'Delete Logs by Range', text: 'Permanently delete all logs from this range? This cannot be undone.', icon: 'fas fa-trash', danger: true, action: 'Delete Range' },
+        removeMedia: { title: 'Remove Kiosk Media', text: 'Remove this item from the kiosk idle display?', icon: 'fas fa-trash', danger: true, action: 'Remove' }
     };
 
     const cfg = configs[type] || configs.exit;
     titleObj.innerText = cfg.title;
-    textObj.innerText = email ? cfg.text.replace('this user', email) : cfg.text;
+    textObj.innerText = subject ? cfg.text.replace(/this (user|range)/, () => subject) : cfg.text;
     iconObj.innerHTML = `<i class="${cfg.icon}"></i>`;
     iconObj.classList.toggle('danger', Boolean(cfg.danger));
+    confirmBtn.textContent = cfg.action;
     confirmBtn.classList.toggle('danger', Boolean(cfg.danger));
 
     confirmBtn.onclick = () => {
@@ -265,8 +325,9 @@ const switchSection = (sectionName) => {
     sections.forEach(s => s.classList.remove('active'));
     const target = document.getElementById(`${sectionName}Section`);
     if (target) target.classList.add('active');
+    moveSidebarMarker();
     window.scrollTo(0, 0);
-    if (window.innerWidth < 1024) sidebar.classList.remove('expanded');
+    if (window.innerWidth < 1024) setSidebar(false);
     updateAdminLocation(sectionName);
 };
 
@@ -274,6 +335,7 @@ sidebarIcons.forEach(icon => {
     icon.addEventListener('click', () => {
         const section = icon.dataset.section;
         if (section === 'dashboard') return;
+        if (section !== currentSection()) history.pushState(null, '', `#${section}`);
         switchSection(section);
     });
 });
@@ -281,14 +343,45 @@ sidebarIcons.forEach(icon => {
 const psaLogo = document.getElementById('psaLogo');
 if (psaLogo) {
     psaLogo.addEventListener('click', () => {
-        switchSection('home');
+        history.replaceState(null, '', '#home');
         window.location.reload();
     });
 }
 
 const sidebar = document.getElementById('sidebar');
 const toggleBtn = document.getElementById('toggleBtn');
-toggleBtn.addEventListener('click', () => { sidebar.classList.toggle('expanded'); });
+const sidebarMarker = document.querySelector('.sidebar-marker');
+
+function setSidebar(expanded) {
+    sidebar.classList.toggle('expanded', expanded);
+    toggleBtn.setAttribute('aria-expanded', String(expanded));
+}
+
+function moveSidebarMarker() {
+    sidebarMarker.style.transform = `translateY(${document.querySelector('.sidebar-icon.active').offsetTop}px)`;
+}
+
+// The section lives in the address, so refresh and Back keep the admin's place.
+function currentSection() {
+    const name = window.location.hash.slice(1);
+    const icon = [...sidebarIcons].find(i => i.dataset.section === name && !i.hidden);
+    return icon && name !== 'dashboard' ? name : 'home';
+}
+
+toggleBtn.addEventListener('click', () => {
+    const expanded = !sidebar.classList.contains('expanded');
+    setSidebar(expanded);
+    // Stay closed until the pointer leaves, or the hover preview would reopen it at once.
+    sidebar.classList.toggle('no-peek', !expanded);
+    if (window.innerWidth >= 1024) localStorage.setItem('psa_sidebar', expanded ? 'expanded' : 'collapsed');
+});
+sidebar.addEventListener('mouseleave', () => sidebar.classList.remove('no-peek'));
+document.addEventListener('pointerdown', (event) => {
+    if (window.innerWidth < 1024 && !sidebar.contains(event.target)) setSidebar(false);
+});
+window.addEventListener('popstate', () => switchSection(currentSection()));
+setSidebar(sidebar.classList.contains('expanded'));
+switchSection(currentSection());
 
 // ─── UTILITY FUNCTIONS (Defined Before Usage) ───
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, char => ({
@@ -313,9 +406,12 @@ async function refreshKioskMedia() {
         </article>`).join('') : '<p>No kiosk media uploaded yet. Files you upload will appear here.</p>';
 }
 
-kioskMediaList.addEventListener('click', async (event) => {
+kioskMediaList.addEventListener('click', (event) => {
     const button = event.target.closest('.kiosk-media-delete');
-    if (!button || !confirm('Remove this item from the kiosk idle display?')) return;
+    if (button) showConfirmModal('removeMedia', () => removeKioskMedia(button));
+});
+
+async function removeKioskMedia(button) {
     button.disabled = true;
     try {
         const response = await fetch(`/api/kiosk-media/${encodeURIComponent(button.dataset.mediaId)}`, { method: 'DELETE' });
@@ -328,7 +424,7 @@ kioskMediaList.addEventListener('click', async (event) => {
         kioskMediaStatus.textContent = error.message;
         console.error('Failed to remove kiosk media:', error);
     }
-});
+}
 
 document.getElementById('uploadKioskMedia').addEventListener('click', async () => {
     const files = Array.from(kioskMediaFiles.files || []);
@@ -479,6 +575,7 @@ const getStatusBadge = (status) => {
 };
 
 const departmentNames = { national: 'National ID', civil: 'Civil Registration' };
+const windowNames = { window1: 'Window 1', window2: 'Window 2', window3: 'Window 3', priorityWindow: 'Priority Window' };
 
 // ─── CREATED ACCOUNTS MANAGEMENT ───
 const loadCreatedAccounts = async () => {
@@ -496,9 +593,10 @@ const loadCreatedAccounts = async () => {
             
             tableBody.innerHTML = data.roles.map(acc => `
                 <tr>
-                    <td class="cell-strong">${escapeHtml(acc.email)} <button class="btn-edit-account" data-email="${escapeHtml(acc.email)}" aria-label="Edit ${escapeHtml(acc.email)}" title="Edit email or password"><i class="fas fa-pencil-alt" aria-hidden="true"></i> Edit</button></td>
+                    <td class="cell-strong">${escapeHtml(acc.email)}</td>
                     <td>${getRoleBadge(acc.role)}</td>
                     <td>
+                        <button class="btn-edit-account" data-email="${escapeHtml(acc.email)}" aria-label="Edit ${escapeHtml(acc.email)}" title="Edit email or password"><i class="fas fa-pencil-alt" aria-hidden="true"></i> Edit</button>
                         <button class="btn-delete-account" data-email="${escapeHtml(acc.email)}">Delete</button>
                     </td>
                 </tr>
@@ -514,11 +612,11 @@ const loadCreatedAccounts = async () => {
                             if (result.success) {
                                 loadCreatedAccounts(); 
                             } else {
-                                alert(result.error || 'Failed to delete user.');
+                                showToast(result.error || 'Failed to delete user.', true);
                             }
                         } catch (err) {
                             console.error(err);
-                            alert('Error deleting user.');
+                            showToast('Error deleting user.', true);
                         }
                     }, email);
                 });
@@ -639,7 +737,7 @@ const renderLogs = () => {
                 <td>${escapeHtml(row.customerType)}</td>
                 <td>${escapeHtml(departmentNames[String(row.department).toLowerCase()] || row.department)}</td>
                 <td class="cell-strong">${escapeHtml(row.ticketId)}</td>
-                <td>${escapeHtml(row.windows || 'Unassigned')}</td>
+                <td>${escapeHtml(windowNames[row.windows] || row.windows || 'Unassigned')}</td>
                 <td>${getStatusBadge(row.status)}</td>
                 <td><button class="delete-btn" data-id="${escapeHtml(log._id)}" data-collection="${log.archivedAt ? 'master_history' : 'ticket_logs'}" aria-label="Delete log for ${escapeHtml(row.ticketId)}">Delete</button></td>
             </tr>`;
@@ -705,7 +803,7 @@ const downloadLogsAsCSV = () => {
     const rowsToExport = getFilteredLogs();
 
     if (rowsToExport.length === 0) {
-        alert(systemLogs.length ? "No tickets match these filters." : "No logs to export.");
+        showToast(systemLogs.length ? "No tickets match these filters." : "No logs to export.", true);
         return;
     }
 
@@ -739,14 +837,13 @@ const downloadLogsAsCSV = () => {
     link.click();
     document.body.removeChild(link);
 
-    alert(`Export complete: ${rowsToExport.length} rows`);
+    showToast(`Export complete: ${rowsToExport.length} rows`);
 };
 
 document.getElementById('btnDownloadLogs').addEventListener('click', downloadLogsAsCSV);
 socket.on('ticket_logs_updated', loadSystemLogs);
 
 async function deleteLog(id, collection) {
-    if (!confirm('Are you sure you want to delete this log entry?')) return;
     try {
         const collections = collection === 'master_history'
             ? ['master_history', 'ticket_logs']
@@ -757,13 +854,19 @@ async function deleteLog(id, collection) {
             const data = await response.json();
             if (data.success) { deleted = true; break; }
         }
-        if (deleted) loadSystemLogs();
-        else console.error('Failed to delete log from any collection.');
-    } catch (err) { console.error(err); }
+        if (!deleted) throw new Error('Failed to delete log from any collection.');
+        showToast('Log entry deleted.');
+        loadSystemLogs();
+    } catch (err) {
+        console.error(err);
+        showToast('The log entry could not be deleted.', true);
+    }
 }
 
 document.addEventListener('click', (e) => {
-    if (e.target.classList.contains('delete-btn')) deleteLog(e.target.dataset.id, e.target.dataset.collection);
+    if (!e.target.classList.contains('delete-btn')) return;
+    const { id, collection } = e.target.dataset;
+    showConfirmModal('deleteLog', () => deleteLog(id, collection));
 });
 
 // Delete range modal handlers
@@ -785,34 +888,34 @@ if (deleteRangeClose) deleteRangeClose.addEventListener('click', closeDeleteRang
 if (cancelDeleteRange) cancelDeleteRange.addEventListener('click', closeDeleteRangeModal);
 
 if (confirmDeleteRange) {
-    confirmDeleteRange.addEventListener('click', async () => {
-        const startInput = document.getElementById('deleteRangeStart').value;
-        const endInput = document.getElementById('deleteRangeEnd').value;
-        if (!startInput || !endInput) { alert('Please select both start and end date/time.'); return; }
-        const start = new Date(startInput);
-        const end = new Date(endInput);
-        if (isNaN(start.getTime()) || isNaN(end.getTime()) || start >= end) { alert('Invalid date range. Ensure start < end.'); return; }
+    const status = document.getElementById('deleteRangeStatus');
+    confirmDeleteRange.addEventListener('click', () => {
+        const start = new Date(document.getElementById('deleteRangeStart').value);
+        const end = new Date(document.getElementById('deleteRangeEnd').value);
+        if (isNaN(start.getTime()) || isNaN(end.getTime())) { status.innerText = 'Please select both start and end date/time.'; return; }
+        if (start >= end) { status.innerText = 'The end must be after the start.'; return; }
+        status.innerText = '';
 
-        if (!confirm(`Permanently delete logs from ${start.toISOString()} to ${end.toISOString()}? This cannot be undone.`)) return;
-
-        try {
-            const resp = await fetch('/api/system-logs/delete_range', {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ start: start.toISOString(), end: end.toISOString(), collections: ['master_history', 'ticket_logs'] })
-            });
-            const result = await resp.json();
-            if (result.success) {
+        showConfirmModal('deleteRange', async () => {
+            confirmDeleteRange.disabled = true;
+            try {
+                const resp = await fetch('/api/system-logs/delete_range', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ start: start.toISOString(), end: end.toISOString(), collections: ['master_history', 'ticket_logs'] })
+                });
+                const result = await resp.json();
+                if (!result.success) throw new Error(result.error || 'unknown error');
                 const totalDeleted = Object.values(result.deleted || {}).reduce((a, b) => typeof b === 'number' ? a + b : a, 0);
-                alert(`Deletion completed. ${totalDeleted} record(s) removed. Refreshing logs.`);
                 closeDeleteRangeModal();
+                showToast(`${totalDeleted} record(s) deleted.`);
                 loadSystemLogs();
-            } else {
-                alert('Deletion failed: ' + (result.error || 'unknown'));
+            } catch (err) {
+                console.error(err);
+                status.innerText = `Deletion failed: ${err.message}`;
+            } finally {
+                confirmDeleteRange.disabled = false;
             }
-        } catch (err) {
-            console.error(err);
-            alert('Deletion failed due to network or server error.');
-        }
+        }, `${start.toLocaleString()} to ${end.toLocaleString()}`);
     });
 }
 
@@ -862,7 +965,9 @@ if (localStorage.getItem('psa_dark_mode') === 'enabled') {
 }
 
 darkModeToggle.addEventListener('change', function(e) {
-    setDarkMode(e.target.checked);
+    const enabled = e.target.checked;
+    if (document.startViewTransition) document.startViewTransition(() => setDarkMode(enabled));
+    else setDarkMode(enabled);
     localStorage.setItem('psa_dark_mode', e.target.checked ? 'enabled' : 'disabled');
 });
 
@@ -988,3 +1093,19 @@ document.addEventListener('keydown', (event) => {
     // Top modal only: the confirm box opens over the announcements modal.
     [...document.querySelectorAll('.modal-overlay.active, .modal-blur-overlay.active')].pop()?.classList.remove('active');
 });
+
+// --- MODAL FOCUS ---
+// Every modal opens by getting the "active" class, so this covers all of them, the About one too.
+let lastPageFocus = null;
+document.addEventListener('focusin', (event) => {
+    if (!event.target.closest('.modal-overlay, .modal-blur-overlay')) lastPageFocus = event.target;
+});
+
+const modalObserver = new MutationObserver(() => {
+    const top = [...document.querySelectorAll('.modal-overlay.active, .modal-blur-overlay.active')].pop();
+    document.querySelectorAll('.sidebar, .navbar, .section').forEach(el => { el.inert = Boolean(top); });
+    if (!top) lastPageFocus?.focus({ preventScroll: true });
+    else if (!top.contains(document.activeElement)) top.querySelector('.input-group input:not([readonly]), .btn-cancel, .modal-close-btn').focus();
+});
+function watchModal(overlay) { modalObserver.observe(overlay, { attributeFilter: ['class'] }); }
+document.querySelectorAll('.modal-overlay, .modal-blur-overlay').forEach(watchModal);
