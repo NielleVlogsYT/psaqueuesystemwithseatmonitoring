@@ -1,12 +1,17 @@
 const express = require('express');
+const fs = require('fs');
 const path = require('path');
 const http = require('http');
 const os = require('os');
 const crypto = require('crypto');
 const { Server } = require('socket.io');
 const { MongoClient, ObjectId } = require('mongodb');
+const QRCode = require('qrcode');
 const { createLocalDatabase } = require('./local-database');
 const { createMysqlDatabase } = require('./mysql-database');
+const { sameKey } = require('./online-status/server');
+const { getSeats, countAhead, buildSnapshot, checkStatusUrl, createSender } = require('./ticket-status');
+const { aheadText, seatText } = require('./online-status/messages');
 
 const app = express();
 const server = http.createServer(app);
@@ -24,11 +29,14 @@ const MYSQL_CONFIG = {
     host: process.env.MYSQL_HOST || '127.0.0.1',
     port: process.env.MYSQL_PORT || 3306,
     user: process.env.MYSQL_USER || 'root',
-    password: process.env.MYSQL_PASSWORD || 'Crestia09',
+    password: process.env.MYSQL_PASSWORD || '',
     database: process.env.MYSQL_DATABASE || 'psa_queuing'
 };
 const LOCAL_ADMIN_EMAIL = process.env.LOCAL_ADMIN_EMAIL || 'admin@psa.local';
 const LOCAL_ADMIN_PASSWORD = process.env.LOCAL_ADMIN_PASSWORD || 'Admin@12345';
+const SEAT_KEY = process.env.SEAT_KEY || '';
+const STATUS_PAGE_KEY = process.env.STATUS_PAGE_KEY || '';
+const STATUS_PAGE_URL = checkStatusUrl(process.env.STATUS_PAGE_URL, STATUS_PAGE_KEY); // '' keeps online sending off
 const uri = process.env.MONGODB_URI || "mongodb://127.0.0.1:27017";
 const client = LOCAL_MODE ? null : new MongoClient(uri);
 
@@ -37,9 +45,30 @@ let adminOTPs = {};
 let requeueTimers = {};
 const localSessions = new Map();
 const LOCAL_SESSION_COOKIE = 'psa_local_session';
-const LOCAL_SESSION_TTL_MS = 8 * 60 * 60 * 1000;
+const LOCAL_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 const PH_SG_UTC_OFFSET_MS = 8 * 60 * 60 * 1000;
 const PH_SG_TIME_ZONE = 'Asia/Manila';
+const KIOSK_MEDIA_MANIFEST = process.env.KIOSK_MEDIA_MANIFEST || path.join(__dirname, 'data', 'kiosk-media.json');
+const KIOSK_MEDIA_DIRECTORY = process.env.KIOSK_MEDIA_DIRECTORY || path.join(__dirname, 'public', 'uploads', 'kiosk-media');
+const KIOSK_MEDIA_LIMIT = 50;
+const ANNOUNCEMENTS_FILE = process.env.ANNOUNCEMENTS_FILE || path.join(__dirname, 'data', 'announcements.json');
+const ANNOUNCEMENT_LINE_LIMIT = 20;
+const ANNOUNCEMENT_LENGTH_LIMIT = 200;
+const DEFAULT_ANNOUNCEMENTS = [
+    'Welcome to Philippine Statistics Authority Provincial Statistical Office - Bulacan',
+    'Website : https://rsso03.psa.gov.ph/bulacan',
+    'Appointment Website : https://appointment.psa.gov.ph/',
+    'Telephone Number : (044)662-3024',
+    'Email : bulacan@psa.gov.ph'
+];
+const KIOSK_MEDIA_TYPES = {
+    'image/jpeg': { extension: '.jpg', valid: (file) => file.length >= 3 && file[0] === 0xff && file[1] === 0xd8 && file[2] === 0xff },
+    'image/png': { extension: '.png', valid: (file) => file.length >= 8 && file.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')) },
+    'image/gif': { extension: '.gif', valid: (file) => ['GIF87a', 'GIF89a'].includes(file.toString('ascii', 0, 6)) },
+    'image/webp': { extension: '.webp', valid: (file) => file.length >= 12 && file.toString('ascii', 0, 4) === 'RIFF' && file.toString('ascii', 8, 12) === 'WEBP' },
+    'video/mp4': { extension: '.mp4', valid: (file) => file.length >= 12 && file.toString('ascii', 4, 8) === 'ftyp' },
+    'video/webm': { extension: '.webm', valid: (file) => file.length >= 4 && file.subarray(0, 4).equals(Buffer.from('1a45dfa3', 'hex')) }
+};
 
 // --- 2. GLOBAL QUEUE STATE ---
 function createDefaultTicketSequences() {
@@ -147,6 +176,91 @@ function getLocalSessionEmail(req) {
     return session.email;
 }
 
+function readJsonList(filePath, fallback) {
+    try {
+        const list = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+        if (!Array.isArray(list)) throw new Error(`${path.basename(filePath)} must contain an array`);
+        return list;
+    } catch (error) {
+        if (error.code === 'ENOENT') return fallback;
+        throw error;
+    }
+}
+
+function writeJsonList(filePath, list) {
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    const temporaryPath = `${filePath}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+    fs.writeFileSync(temporaryPath, JSON.stringify(list, null, 2), 'utf8');
+    fs.renameSync(temporaryPath, filePath);
+}
+
+const readKioskMedia = () => readJsonList(KIOSK_MEDIA_MANIFEST, []);
+const writeKioskMedia = (media) => writeJsonList(KIOSK_MEDIA_MANIFEST, media);
+
+function formatKioskMedia(media) {
+    return media.map((item) => {
+        const type = KIOSK_MEDIA_TYPES[item.type];
+        if (!type || !/^[a-f0-9]{32}$/.test(item.id)) throw new Error('Invalid item in kiosk media manifest');
+        return {
+            id: item.id,
+            name: item.name,
+            type: item.type,
+            url: `/uploads/kiosk-media/${item.id}${type.extension}`,
+            uploadedAt: item.uploadedAt
+        };
+    });
+}
+
+function getKioskMediaName(encodedName) {
+    let name;
+    try {
+        name = decodeURIComponent(encodedName || '');
+    } catch {
+        return null;
+    }
+    return path.posix.basename(name.replace(/\\/g, '/'))
+        .replace(/[\u0000-\u001f\u007f]/g, '')
+        .trim()
+        .slice(0, 120) || 'Kiosk media';
+}
+
+// Accepts an HTTP request or a Socket.IO handshake; both carry the login cookie.
+async function getLocalAccount(req) {
+    const email = getLocalSessionEmail(req);
+    const account = email && await db.collection('employee_accounts').findOne({ email });
+    return account && account.role !== 'banned' ? account : null;
+}
+
+function endLocalSessions(email) {
+    for (const [token, session] of localSessions) {
+        if (session.email === email) localSessions.delete(token);
+    }
+}
+
+async function requireLocalLogin(req, res, next) {
+    req.account = await getLocalAccount(req);
+    if (!req.account) return res.status(401).json({ success: false, error: 'Login required' });
+    next();
+}
+
+const ADMIN_ROLES = ['admin', 'superadmin'];
+
+const requireRole = (roles, error) => async (req, res, next) => {
+    req.account = await getLocalAccount(req);
+    if (!req.account) return res.status(401).json({ success: false, error: 'Admin login required' });
+    if (!roles.includes(req.account.role)) return res.status(403).json({ success: false, error });
+    next();
+};
+const requireLocalAdmin = requireRole(ADMIN_ROLES, 'Administrator access required');
+const requireSuperAdmin = requireRole(['superadmin'], 'Super admin access required');
+
+// Super admins cannot demote, ban or delete themselves, so at least one always remains.
+function refuseOwnAccount(req, res, next) {
+    const email = String(req.params.email || req.body?.email || '').trim().toLowerCase();
+    if (email !== req.account.email.toLowerCase()) return next();
+    res.status(400).json({ success: false, error: 'You cannot change your own access or delete your own account.' });
+}
+
 function validateStrongPassword(password) {
     const value = String(password || '');
     if (value.length < 8) return 'Password must be at least 8 characters long.';
@@ -169,7 +283,7 @@ async function ensureLocalAdminAccount() {
     const existing = await db.collection('employee_accounts').findOne({ email: LOCAL_ADMIN_EMAIL });
     const adminProfile = {
         email: LOCAL_ADMIN_EMAIL,
-        role: 'admin',
+        role: 'superadmin',
         firstName: 'Local',
         lastName: 'Administrator',
         employeeId: 'LOCAL-ADMIN',
@@ -192,6 +306,12 @@ async function ensureLocalAdminAccount() {
             { $set: { ...adminProfile, passwordHash: hashPassword(LOCAL_ADMIN_PASSWORD) } }
         );
         console.log(`🔐 Local admin password initialized: ${LOCAL_ADMIN_EMAIL}`);
+    } else if (existing.role === 'admin') {
+        // Installs from before the super admin role still have this account as a plain admin.
+        await db.collection('employee_accounts').updateOne(
+            { email: LOCAL_ADMIN_EMAIL },
+            { $set: { role: 'superadmin', updatedAt: new Date() } }
+        );
     }
 }
 
@@ -278,10 +398,12 @@ function scheduleMidnightReset() {
 async function logEvent(collectionName, data) {
     if (!db) return;
     try {
+        // After ...data: a ticket carries its own issue time, which must not replace the time of this event.
+        const now = new Date();
         const entry = {
-            timestamp_readable: new Date().toLocaleString('en-PH', { timeZone: PH_SG_TIME_ZONE }),
-            iso_timestamp: new Date(),
-            ...data
+            ...data,
+            timestamp_readable: now.toLocaleString('en-PH', { timeZone: PH_SG_TIME_ZONE }),
+            iso_timestamp: now
         };
         await db.collection(collectionName).insertOne(entry);
         if (collectionName === 'ticket_logs') {
@@ -396,6 +518,7 @@ app.get('/stats_Dashboard.html', async (req, res) => {
     res.sendFile(path.join(__dirname, 'public', 'stats_Dashboard.html'));
 });
 
+app.use('/uploads/kiosk-media', express.static(KIOSK_MEDIA_DIRECTORY, { immutable: true, maxAge: '1d' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 const departmentMap = {
@@ -418,13 +541,166 @@ function getWindowName(windowKey) {
     return windowMap[windowKey] || windowKey;
 }
 
+// Free seats and the online ticket page. A failure here must never stop ticketing.
+let seatReading = null;
+let shownSeatText = seatText(getSeats(null, 0));
+
+function updateSeatText() {
+    const text = seatText(getSeats(seatReading, Date.now()));
+    if (text === shownSeatText) return;
+    shownSeatText = text;
+    io.emit('seat_status', { text });
+}
+
+const statusSender = STATUS_PAGE_URL && createSender({
+    url: STATUS_PAGE_URL,
+    key: STATUS_PAGE_KEY,
+    getSnapshot: () => buildSnapshot(queueStore, getSeats(seatReading, Date.now()), getWindowName)
+});
+
+// Every 5 seconds: catches seat readings that expired, and sends queue changes online.
+setInterval(() => {
+    updateSeatText();
+    if (statusSender) statusSender.tick();
+}, 5000);
+
+async function getTicketLink(code) {
+    if (!STATUS_PAGE_URL) return {};
+    try {
+        const statusUrl = `${STATUS_PAGE_URL}/t/${code}`;
+        return { statusUrl, qrSvg: await QRCode.toString(statusUrl, { type: 'svg', margin: 4 }) };
+    } catch (err) {
+        console.error('QR code failed:', err);
+        return {};
+    }
+}
+
 // --- 5. API ROUTES ---
+app.post('/api/seat-count', (req, res) => {
+    if (!SEAT_KEY || !sameKey(req.get('X-Seat-Key'), SEAT_KEY)) return res.sendStatus(401);
+    const free = req.body?.free;
+    if (!Number.isInteger(free) || free < 0 || free > 500) return res.sendStatus(400);
+    seatReading = { free, at: Date.now() };
+    updateSeatText();
+    res.sendStatus(204);
+});
+
 app.get('/api/config', (req, res) => {
     res.json({
         systemName: SYSTEM_NAME,
         localMode: LOCAL_MODE,
         defaultLocalAdminEmail: LOCAL_MODE ? LOCAL_ADMIN_EMAIL : undefined
     });
+});
+
+app.get('/api/kiosk-media', (req, res) => {
+    try {
+        res.setHeader('Cache-Control', 'no-store');
+        res.json({ success: true, media: formatKioskMedia(readKioskMedia()) });
+    } catch (error) {
+        console.error('Failed to read kiosk media:', error);
+        res.status(500).json({ success: false, error: 'Failed to load kiosk media' });
+    }
+});
+
+app.post('/api/kiosk-media', requireLocalAdmin, express.raw({ type: '*/*', limit: '100mb' }), (req, res) => {
+    const file = req.body;
+    const contentType = String(req.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    const mediaType = KIOSK_MEDIA_TYPES[contentType];
+    if (!Buffer.isBuffer(file) || !file.length) {
+        return res.status(400).json({ success: false, error: 'Choose a non-empty image or video file' });
+    }
+    if (!mediaType) {
+        return res.status(415).json({ success: false, error: 'Use JPEG, PNG, GIF, WebP, MP4, or WebM media' });
+    }
+    if (!mediaType.valid(file)) {
+        return res.status(400).json({ success: false, error: 'The file content does not match its media type' });
+    }
+
+    const name = getKioskMediaName(req.get('x-original-name'));
+    if (!name) return res.status(400).json({ success: false, error: 'Invalid file name' });
+
+    let createdFile;
+    try {
+        const media = readKioskMedia();
+        if (media.length >= KIOSK_MEDIA_LIMIT) {
+            return res.status(400).json({ success: false, error: `A maximum of ${KIOSK_MEDIA_LIMIT} kiosk media files is allowed` });
+        }
+
+        const id = crypto.randomBytes(16).toString('hex');
+        const fileName = `${id}${mediaType.extension}`;
+        fs.mkdirSync(KIOSK_MEDIA_DIRECTORY, { recursive: true });
+        const filePath = path.join(KIOSK_MEDIA_DIRECTORY, fileName);
+        fs.writeFileSync(filePath, file, { flag: 'wx' });
+        createdFile = filePath;
+        const item = { id, name, type: contentType, uploadedAt: new Date().toISOString() };
+        media.push(item);
+        writeKioskMedia(media);
+        io.emit('kiosk_media_updated');
+        res.status(201).json({ success: true, media: formatKioskMedia([item])[0] });
+    } catch (error) {
+        if (createdFile && fs.existsSync(createdFile)) fs.unlinkSync(createdFile);
+        console.error('Failed to save kiosk media:', error);
+        res.status(500).json({ success: false, error: 'Failed to save kiosk media' });
+    }
+});
+
+app.delete('/api/kiosk-media/:id', requireLocalAdmin, (req, res) => {
+    if (!/^[a-f0-9]{32}$/.test(req.params.id)) {
+        return res.status(400).json({ success: false, error: 'Invalid kiosk media ID' });
+    }
+
+    try {
+        const media = readKioskMedia();
+        const index = media.findIndex((item) => item.id === req.params.id);
+        if (index === -1) return res.status(404).json({ success: false, error: 'Kiosk media not found' });
+
+        const [item] = media.splice(index, 1);
+        const type = KIOSK_MEDIA_TYPES[item.type];
+        if (!type) throw new Error('Invalid item in kiosk media manifest');
+        const filePath = path.join(KIOSK_MEDIA_DIRECTORY, `${item.id}${type.extension}`);
+        try {
+            fs.unlinkSync(filePath);
+        } catch (error) {
+            if (error.code !== 'ENOENT') throw error;
+        }
+        writeKioskMedia(media);
+        io.emit('kiosk_media_updated');
+        res.json({ success: true });
+    } catch (error) {
+        console.error('Failed to delete kiosk media:', error);
+        res.status(500).json({ success: false, error: 'Failed to delete kiosk media' });
+    }
+});
+
+app.get('/api/announcements', (req, res) => {
+    try {
+        res.setHeader('Cache-Control', 'no-store');
+        res.json({ success: true, lines: readJsonList(ANNOUNCEMENTS_FILE, DEFAULT_ANNOUNCEMENTS) });
+    } catch (error) {
+        console.error('Failed to read announcements:', error);
+        res.status(500).json({ success: false, error: 'Failed to load announcements' });
+    }
+});
+
+app.put('/api/announcements', requireLocalAdmin, (req, res) => {
+    const submitted = req.body?.lines;
+    if (!Array.isArray(submitted) || !submitted.every((line) => typeof line === 'string')) {
+        return res.status(400).json({ success: false, error: 'Announcements must be a list of text lines' });
+    }
+    const lines = submitted.map((line) => line.replace(/\s+/g, ' ').trim()).filter(Boolean);
+    if (lines.length > ANNOUNCEMENT_LINE_LIMIT || lines.some((line) => line.length > ANNOUNCEMENT_LENGTH_LIMIT)) {
+        return res.status(400).json({ success: false, error: `Use up to ${ANNOUNCEMENT_LINE_LIMIT} lines of ${ANNOUNCEMENT_LENGTH_LIMIT} characters each` });
+    }
+
+    try {
+        writeJsonList(ANNOUNCEMENTS_FILE, lines);
+        io.emit('announcements_updated');
+        res.json({ success: true, lines });
+    } catch (error) {
+        console.error('Failed to save announcements:', error);
+        res.status(500).json({ success: false, error: 'Failed to save announcements' });
+    }
 });
 
 app.post('/api/local-login', async (req, res) => {
@@ -565,7 +841,7 @@ app.post('/api/send-welcome-email', async (req, res) => {
 
 
 // PRE-FLIGHT CHECK: Duplicate validation
-app.post('/api/check-user-exists', async (req, res) => {
+app.post('/api/check-user-exists', requireSuperAdmin, async (req, res) => {
     try {
         const { email, employeeId } = req.body;
         
@@ -581,7 +857,13 @@ app.post('/api/check-user-exists', async (req, res) => {
     }
 });
 
-app.get('/api/system-logs/roles', async (req, res) => {
+app.use('/api/system-logs', requireLocalAdmin);
+app.param('folder', (req, res, next, folder) => {
+    if (['ticket_logs', 'master_history', 'auth_logs'].includes(folder)) return next();
+    res.status(404).json({ success: false, error: 'Unknown log' });
+});
+
+app.get('/api/system-logs/roles', requireSuperAdmin, async (req, res) => {
     try {
         if (!db) return res.status(500).json({ success: false, error: "Database offline" });
         const roles = (await db.collection('employee_accounts').find({}).toArray()).map(sanitizeEmployeeAccount);
@@ -591,15 +873,9 @@ app.get('/api/system-logs/roles', async (req, res) => {
     }
 });
 
-app.post('/api/update-user', async (req, res) => {
+app.post('/api/update-user', requireSuperAdmin, async (req, res) => {
     try {
         if (!LOCAL_MODE) return res.status(404).json({ success: false, error: 'Local account updates are disabled' });
-        const adminEmail = getLocalSessionEmail(req);
-        if (!adminEmail) return res.status(401).json({ success: false, error: 'Administrator login required' });
-
-        const admin = await db.collection('employee_accounts').findOne({ email: adminEmail });
-        if (!admin || admin.role !== 'admin') return res.status(403).json({ success: false, error: 'Administrator access required' });
-
         const oldEmail = String(req.body?.oldEmail || '').trim();
         const email = String(req.body?.email || '').trim();
         const password = String(req.body?.password || '');
@@ -622,6 +898,7 @@ app.post('/api/update-user', async (req, res) => {
         const result = await db.collection('employee_accounts').updateOne({ email: oldEmail }, { $set: updates });
         if (!result.matchedCount) return res.status(404).json({ success: false, error: 'User account not found' });
 
+        endLocalSessions(oldEmail);
         io.emit('force_logout_signal', oldEmail);
         res.json({ success: true });
     } catch (err) {
@@ -632,32 +909,23 @@ app.post('/api/update-user', async (req, res) => {
 
 app.post('/api/get-role', async (req, res) => {
     try {
-        const email = req.body.email;
-        let user = await db.collection('employee_accounts').findOne({ email: email });
+        const user = await getLocalAccount(req);
+        if (!user) return res.json({ success: true, role: 'unauthorized' });
+        const email = user.email;
         
         const masterAdmins = ['akosideynyel@gmail.com', 'marviccanque@gmail.com', 'paultimothy1477@gmail.com']; 
         if (LOCAL_MODE) masterAdmins.push(LOCAL_ADMIN_EMAIL);
         
-        // Default to unauthorized when no local account exists.
-        let finalRole = 'unauthorized';
+        let finalRole = user.role;
 
         if (masterAdmins.includes(email)) {
-            finalRole = 'admin';
-            if (!user) {
-                await db.collection('employee_accounts').insertOne({
-                    email: email,
-                    role: 'admin',
-                    createdAt: new Date(),
-                    updatedAt: new Date()
-                });
-            } else if (user.role !== 'admin') {
+            finalRole = 'superadmin';
+            if (user.role !== 'superadmin') {
                 await db.collection('employee_accounts').updateOne(
                     { email: email },
-                    { $set: { role: 'admin', updatedAt: new Date() } }
+                    { $set: { role: 'superadmin', updatedAt: new Date() } }
                 );
             }
-        } else if (user) {
-            finalRole = user.role;
         }
 
         res.json({ success: true, role: finalRole });
@@ -668,7 +936,7 @@ app.post('/api/get-role', async (req, res) => {
 });
 
 // --- GET EMPLOYEE PROFILE ENDPOINT (WITH LOGS) ---
-app.get('/api/get-employee', async (req, res) => {
+app.get('/api/get-employee', requireLocalLogin, async (req, res) => {
     try {
         console.log(`[SERVER] /api/get-employee requested by: ${req.query.email}`);
         
@@ -679,6 +947,9 @@ app.get('/api/get-employee', async (req, res) => {
         
         const userEmail = req.query.email;
         if (!userEmail) return res.status(400).json({ success: false, message: "Email is required" });
+        if (userEmail !== req.account.email && !ADMIN_ROLES.includes(req.account.role)) {
+            return res.status(403).json({ success: false, message: "Administrator access required" });
+        }
 
         const employee = await db.collection('employee_accounts').findOne({ email: userEmail });
 
@@ -695,7 +966,7 @@ app.get('/api/get-employee', async (req, res) => {
     }
 });
 
-app.post('/api/set-role', async (req, res) => {
+app.post('/api/set-role', requireSuperAdmin, refuseOwnAccount, async (req, res) => {
     const body = { ...req.body };
     if (LOCAL_MODE && body.localPassword) {
         body.passwordHash = hashPassword(body.localPassword);
@@ -713,7 +984,7 @@ app.post('/api/set-role', async (req, res) => {
     res.json({ success: true });
 });
 
-app.post('/api/ban-user', async (req, res) => {
+app.post('/api/ban-user', requireSuperAdmin, refuseOwnAccount, async (req, res) => {
     try {
         const { email } = req.body;
         await db.collection('employee_accounts').updateOne(
@@ -726,13 +997,14 @@ app.post('/api/ban-user', async (req, res) => {
     }
 });
 
-app.delete('/api/delete-user/:email', async (req, res) => {
+app.delete('/api/delete-user/:email', requireSuperAdmin, refuseOwnAccount, async (req, res) => {
     try {
         if (!db) return res.status(500).json({ success: false, error: "Database offline" });
         const emailToDelete = req.params.email;
 
         await db.collection('employee_accounts').deleteOne({ email: emailToDelete });
         
+        endLocalSessions(emailToDelete);
         io.emit('force_logout_signal', emailToDelete);
 
         res.json({ success: true });
@@ -842,12 +1114,12 @@ app.post('/api/system-logs/delete_range', async (req, res) => {
     }
 });
 
-app.post('/api/log-user-logout', async (req, res) => {
+app.post('/api/log-user-logout', requireLocalLogin, async (req, res) => {
     try {
-        const { email, userId } = req.body;
+        const { email } = req.account;
         await logEvent('auth_logs', {
-            email: email || 'Unknown',
-            userId: userId || email || 'Unknown',
+            email,
+            userId: email,
             action: 'LOGOUT',
             status: 'logout',
             windows: 'N/A'
@@ -1121,7 +1393,7 @@ function deduplicateLogs(logs) {
     return deduplicated;
 }
 
-app.get('/api/ticket-logs-range', async (req, res) => {
+app.get('/api/ticket-logs-range', requireLocalAdmin, async (req, res) => {
     try {
         if (!db) return res.status(500).json({ success: false, error: "Database offline" });
 
@@ -1263,18 +1535,43 @@ app.get('/api/admin-dashboard-summary', async (req, res) => {
 });
 
 // --- 6. SOCKET.IO ---
+// The kiosk and public display never log in; every other event needs a staff login.
+const PUBLIC_EVENTS = ['issue_ticket', 'request_queue_update'];
+const ADMIN_EVENTS = ['reset_system', 'reset_queues', 'reset_Dailyqueues'];
+const SUPER_ADMIN_EVENTS = ['kick_user'];
+
 io.on('connection', (socket) => {
+    socket.use(async ([event], next) => {
+        if (PUBLIC_EVENTS.includes(event)) return next();
+        try {
+            const account = await getLocalAccount(socket.handshake);
+            if (!account
+                || (ADMIN_EVENTS.includes(event) && !ADMIN_ROLES.includes(account.role))
+                || (SUPER_ADMIN_EVENTS.includes(event) && account.role !== 'superadmin')) {
+                return socket.emit('login_required');
+            }
+            socket.data.email = account.email;
+            socket.data.role = account.role;
+        } catch (err) {
+            console.error('Login check failed:', err);
+            return socket.emit('ticket_error', { error: 'Server error checking login' });
+        }
+        next();
+    });
+
     const uniqueActiveUsers = Array.from(new Map(Object.values(activeUsers).map(u => [u.email, u])).values());
     socket.emit('active_users_list', uniqueActiveUsers);
+    socket.emit('seat_status', { text: shownSeatText });
 
     socket.on('register_active_user', async (data) => {
-        activeUsers[socket.id] = { email: data.email, role: data.role, location: data.location, lastSeen: new Date() };
-        await logEvent('auth_logs', { email: data.email, action: 'LOGIN', location: data.location });
+        activeUsers[socket.id] = { email: socket.data.email, role: socket.data.role, location: data.location, lastSeen: new Date() };
+        await logEvent('auth_logs', { email: socket.data.email, action: 'LOGIN', location: data.location });
         broadcastActiveUsers();
     });
 
     socket.on('register_controller_window', (data) => {
-        const { dept, windowKey, email } = data;
+        const { dept, windowKey } = data;
+        const { email } = socket.data;
         const lockKey = `${dept}_${windowKey}`;
 
         if (windowLocks[lockKey] && windowLocks[lockKey] !== email) {
@@ -1381,6 +1678,7 @@ io.on('connection', (socket) => {
 
             const ticket = {
                 id: Date.now().toString() + Math.floor(Math.random() * 1000),
+                code: crypto.randomBytes(8).toString('hex'), // unguessable link to the online ticket page
                 label,
                 department: dept,
                 isPriority: !!isPriority,
@@ -1395,13 +1693,14 @@ io.on('connection', (socket) => {
 
             queueStore.waiting[dept].push(ticket);
             ticketSequences[dept][sequenceKey] = nextSequenceNumber + 1;
+            const ahead = aheadText(countAhead(queueStore.waiting[dept], ticket));
 
             await Promise.all([
                 logEvent('ticket_logs', { ...ticket, action: 'ISSUED' }),
                 saveCurrentState()
             ]);
 
-            socket.emit('ticket_assigned', { label: ticket.label, dept: ticket.department, isPriority: ticket.isPriority, isUpdating: ticket.isUpdating, isLcro: ticket.isLcro, customerType: ticket.customerType });
+            socket.emit('ticket_assigned', { label: ticket.label, dept: ticket.department, isPriority: ticket.isPriority, isUpdating: ticket.isUpdating, isLcro: ticket.isLcro, customerType: ticket.customerType, aheadText: ahead, ...await getTicketLink(ticket.code) });
             if (process.env.DEBUG_TICKETS === '1') console.log(`ISSUED ${ticket.label} -> ${dept} priority=${ticket.isPriority}`);
             await io.emit('ticket_logs_updated');
             syncState();
@@ -1484,7 +1783,7 @@ io.on('connection', (socket) => {
             if (requeueTimers[ticketLabel]) clearTimeout(requeueTimers[ticketLabel]);
             requeueTimers[ticketLabel] = setTimeout(async () => {
                 const deptQueues = queueStore.waiting[dept];
-                const index = deptQueues.findIndex(t => t.label === ticketLabel);
+                const index = deptQueues.findIndex(t => t.label === ticketLabel && t.requeueTime);
                 if (index !== -1) {
                     deptQueues.splice(index, 1);
                     await logEvent('ticket_logs', { label: ticketLabel, department: dept, action: 'AUTO_TERMINATED_AFTER_REQUEUE', reason: '10 minute requeue timeout' });
@@ -1523,7 +1822,7 @@ io.on('connection', (socket) => {
             if (requeueTimers[ticketLabel]) clearTimeout(requeueTimers[ticketLabel]);
             requeueTimers[ticketLabel] = setTimeout(async () => {
                 const deptQueues = queueStore.waiting[dept];
-                const idx = deptQueues.findIndex(t => t.label === ticketLabel);
+                const idx = deptQueues.findIndex(t => t.label === ticketLabel && t.requeueTime);
                 if (idx !== -1) {
                     deptQueues.splice(idx, 1);
                     await logEvent('ticket_logs', { label: ticketLabel, department: dept, action: 'AUTO_TERMINATED_AFTER_REQUEUE', reason: '10 minute requeue timeout' });
@@ -1541,7 +1840,10 @@ io.on('connection', (socket) => {
 
         const queue = queueStore.waiting[dept];
         const ticket = queue.find(t => t.id === ticketId);
-        if (ticket) {
+        if (ticket?.requeueTime) {
+            // The customer is back, so the ticket waits normally again.
+            cancelRequeueTimer(ticket.label);
+            delete ticket.requeueTime;
             await logEvent('ticket_logs', { label: ticket.label, department: dept, action: 'REQUEUED', reason: 'Requeue acknowledged by staff' });
             await saveCurrentState();
             syncState();
@@ -1573,6 +1875,7 @@ io.on('connection', (socket) => {
 
     socket.on('kick_user', (email) => {
         if (!email) return;
+        endLocalSessions(email);
         io.emit('force_logout_signal', email);
     });
 

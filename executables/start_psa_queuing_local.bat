@@ -3,11 +3,12 @@ setlocal enabledelayedexpansion
 
 cd /d "%~dp0"
 
-set SERVER_DIR=%~dp0psa-queue-server
+set SERVER_DIR=%~dp0..
+set PSA_DB_DRIVER=json
 set LOCAL_MODE=1
 set HOST=0.0.0.0
 set PSA_SYSTEM_NAME=PSA Queuing
-set LOCAL_DB_PATH=%SERVER_DIR%\data\psa-queuing-local.json
+set LOCAL_DB_PATH=%~dp0psa-queue-server\data\psa-queuing-local.json
 set LOCAL_ADMIN_EMAIL=admin@psa.local
 if "%LOCAL_ADMIN_PASSWORD%"=="" set LOCAL_ADMIN_PASSWORD=Admin@12345
 
@@ -54,10 +55,10 @@ echo Starting PSA Queuing local system...
 echo Local admin email: %LOCAL_ADMIN_EMAIL%
 echo Local admin password: %LOCAL_ADMIN_PASSWORD%
 echo Local port: %PORT%
-echo Log file: %SERVER_DIR%\local-server.log
+echo Log file: %~dp0local-server.log
 echo Node: %NODE_EXE%
 
-start "PSA Queuing Local Server" /min /d "%SERVER_DIR%" cmd /c "call "%NODE_EXE%" server.js > local-server.log 2>&1"
+start "PSA Queuing Local Server" /min /d "%SERVER_DIR%" cmd /c "call "%NODE_EXE%" server.js > "%~dp0local-server.log" 2>&1"
 
 echo Waiting for the server to start...
 timeout /t 4 /nobreak >nul
@@ -67,9 +68,9 @@ if errorlevel 1 (
     echo.
     echo ERROR: PSA Queuing did not start successfully.
     echo Check this file for details:
-    echo %SERVER_DIR%\local-server.log
+    echo %~dp0local-server.log
     echo.
-    type "%SERVER_DIR%\local-server.log"
+    type "%~dp0local-server.log"
     pause
     exit /b 1
 )

@@ -10,6 +10,7 @@ $assets = [ordered]@{
     'boxicons.min.css' = 'https://unpkg.com/boxicons@2.1.4/css/boxicons.min.css'
     'chart.umd.js' = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.js'
     'chartjs-plugin-datalabels.min.js' = 'https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.0.0/dist/chartjs-plugin-datalabels.min.js'
+    'exceljs.min.js' = 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js'
     'fonts.css' = 'https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Inter:wght@300;400;600;700;800;900&display=swap'
 }
 foreach ($entry in $assets.GetEnumerator()) {

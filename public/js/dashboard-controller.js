@@ -19,7 +19,6 @@ document.addEventListener("DOMContentLoaded", () => {
     const socket = io();
     let currentServingTicket = null;
     let allTickets = []; // Track all tickets for timer updates
-    const checkedRequeueTickets = new Set(); // Track checked requeue tickets to hide timer/buttons
     const queueItemsContainer = document.getElementById('queue-items');
     const regularQueueContainer = document.getElementById('queue-items-regular');
     const priorityQueueContainer = document.getElementById('queue-items-priority');
@@ -28,6 +27,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // 3. Socket Event Listeners
     socket.on('queue_update', renderControllerState);
+    socket.on('login_required', () => { window.location.href = '/login.html'; });
     socket.on('connect', () => {
         socket.emit('request_queue_update');
         // Periodic refresh every 2 seconds as backup
@@ -119,10 +119,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         const requeueId = button.getAttribute('data-requeue-id');
         if (requeueId) {
-            // Mark this requeue ticket as checked to hide timer and buttons
-            checkedRequeueTickets.add(requeueId);
-            renderWaitList(allTickets); // Re-render to hide timer/buttons
-            // Emit event to mark this ticket as officially requeued (to be counted in stats)
+            // The server stops the 10-minute limit and counts the ticket as requeued
             socket.emit('acknowledge_requeue_ticket', { dept: DEPT, ticketId: requeueId });
             return;
         }
@@ -237,13 +234,10 @@ document.addEventListener("DOMContentLoaded", () => {
                 ? `<button class="assign-btn" data-ticket-id="${ticket.id}">Assign Ticket</button>`
                 : '';
             
-            // Check if this ticket's requeue has been acknowledged
-            const isRequeueChecked = checkedRequeueTickets.has(ticket.id);
-            
-            const timerText = ticket.requeueTime && !isRequeueChecked
+            const timerText = ticket.requeueTime
                 ? formatTimeRemaining(REQUEUE_TIMEOUT_MS - (new Date().getTime() - ticket.requeueTime))
                 : '';
-            const timerDisplay = ticket.requeueTime && !isRequeueChecked
+            const timerDisplay = ticket.requeueTime
                 ? `<div class="ticket-timer" id="timer-${ticket.id}">${timerText}</div>`
                 : '';
             const ticketType = isPriorityTicket(ticket) ? 'Priority' : 'Regular';
@@ -253,7 +247,7 @@ document.addEventListener("DOMContentLoaded", () => {
             if (!currentServingTicket && assignButton) {
                 actionButtons.push(assignButton);
             }
-            if (ticket.requeueTime && !isRequeueChecked) {
+            if (ticket.requeueTime) {
                 actionButtons.push(`<button class="assign-btn btn-requeue-check" data-requeue-id="${ticket.id}">✓</button>`);
                 actionButtons.push(`<button class="assign-btn btn-requeue-cancel" data-terminate-id="${ticket.id}">✕</button>`);
             }

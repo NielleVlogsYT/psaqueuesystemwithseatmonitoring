@@ -47,7 +47,7 @@ function registerActiveUser({ email, role, pageLocation }) {
     authSocket.emit('register_active_user', { email, role, location: pageLocation });
 }
 
-export async function initControllerSession({ elementId, pageLocation, allowedRoles = ['controller', 'admin'], redirectUrl = '/login.html', dept = null, windowKey = null }) {
+export async function initControllerSession({ elementId, pageLocation, allowedRoles = ['controller', 'admin', 'superadmin'], redirectUrl = '/login.html', dept = null, windowKey = null }) {
     const user = getLocalSession();
     if (!user || !user.email) {
         window.location.href = redirectUrl;
@@ -60,6 +60,11 @@ export async function initControllerSession({ elementId, pageLocation, allowedRo
         window.location.href = redirectUrl;
         return;
     }
+
+    authSocket.on('login_required', () => {
+        clearLocalSession();
+        window.location.href = redirectUrl;
+    });
 
     renderUserInfo(elementId, user.email, role);
     registerActiveUser({ email: user.email, role, pageLocation });

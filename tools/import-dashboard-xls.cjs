@@ -1,7 +1,9 @@
-// Imports the "Transaction Logs" sheet of a stats-dashboard Excel export
-// (PSA_Dashboard_Data_YYYY-MM-DD.xls) back into the database the server uses.
+// Imports a stats-dashboard Excel export back into the database the server uses:
+// the "Activity Log" sheet of a PSA_Queue_Report .xlsx, or the "Transaction Logs"
+// sheet of an older PSA_Dashboard_Data .xls. A report made with a department or
+// customer type filter only holds those tickets.
 //
-//   node tools/import-dashboard-xls.cjs <file.xls> [--dry-run]
+//   node tools/import-dashboard-xls.cjs <file.xlsx or file.xls> [--dry-run]
 //
 // Uses the same settings as server.js (PSA_DB_DRIVER, MYSQL_*, LOCAL_DB_PATH).
 // Stop the server first. Running the same file twice does not duplicate rows.
@@ -10,6 +12,8 @@ const path = require('path');
 const crypto = require('crypto');
 const { createLocalDatabase } = require('../local-database');
 const { createMysqlDatabase } = require('../mysql-database');
+const ExcelJS = require('../public/vendor/exceljs.min.js');
+const { DEPARTMENTS, WINDOWS } = require('../public/js/stats-data.js');
 
 const PH_SG_UTC_OFFSET_MS = 8 * 60 * 60 * 1000;
 const EXPECTED_HEADER = ['Timestamp', 'Department', 'Ticket ID', 'Category', 'Status / Action', 'Window / Counter'];
@@ -28,20 +32,16 @@ async function main() {
     const dryRun = args.includes('--dry-run');
     const file = args.find((arg) => !arg.startsWith('--'));
     if (!file) {
-        console.error('Usage: node tools/import-dashboard-xls.cjs <PSA_Dashboard_Data.xls> [--dry-run]');
+        console.error('Usage: node tools/import-dashboard-xls.cjs <PSA_Queue_Report.xlsx> [--dry-run]');
         process.exit(1);
     }
 
     const source = path.basename(file);
-    const rows = readWorksheet(fs.readFileSync(file, 'utf8'), 'Transaction Logs');
-    const header = rows.shift() || [];
-    if (EXPECTED_HEADER.some((name, index) => header[index] !== name)) {
-        throw new Error(`Unexpected columns in "Transaction Logs": ${header.join(' | ')}`);
-    }
+    // Stored oldest-first like the live system does.
+    const rows = /\.xlsx$/i.test(file) ? await readReport(file) : readOldExport(file);
 
     const today = getTodayString();
-    // The export is newest-first; store oldest-first like the live system does.
-    const entries = rows.reverse().map((row, index) => toLogEntry(row, index, source));
+    const entries = rows.map((row, index) => toLogEntry(row, index, source));
     const live = entries.filter((entry) => entry.day === today);
     const archived = entries.filter((entry) => entry.day !== today);
     for (const entry of archived) entry.doc.archivedAt = getNextPhSgMidnight(entry.day);
@@ -66,13 +66,13 @@ async function main() {
 
 function toLogEntry(row, index, source) {
     const [readable, department, label, , statusOrAction, windowName] = row.map((cell) => String(cell ?? '').trim());
-    const date = parsePhSgTimestamp(readable);
+    const date = row[0] instanceof Date ? new Date(row[0].getTime() - PH_SG_UTC_OFFSET_MS) : parsePhSgTimestamp(readable);
     if (!date) throw new Error(`Row ${index + 2}: cannot read timestamp "${readable}"`);
 
     const action = STATUS_TO_ACTION[statusOrAction] || statusOrAction;
     const doc = {
         _id: crypto.createHash('sha1').update(`${source}|${index}|${row.join('|')}`).digest('hex').slice(0, 24),
-        timestamp_readable: readable,
+        timestamp_readable: date.toLocaleString('en-PH', { timeZone: 'Asia/Manila' }),
         iso_timestamp: date,
         label,
         department
@@ -89,7 +89,7 @@ function toLogEntry(row, index, source) {
             isUpdating,
             isLcro,
             customerType: isUpdating ? 'Follow Up' : (isLcro ? 'LCRO' : (isPriority ? 'Priority' : 'Regular')),
-            status: statusOrAction,
+            status: action === 'ISSUED' ? 'WAITING' : 'SERVING',
             issuedTime: date
         });
     }
@@ -163,7 +163,31 @@ function openDatabase() {
     return createMysqlDatabase(config, { importFrom: localDbPath });
 }
 
-// Minimal reader for Excel 2003 XML ("SpreadsheetML"), which is what the dashboard exports.
+const keyOf = (names, text) => Object.keys(names).find((key) => names[key] === text) || text;
+
+async function readReport(file) {
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(fs.readFileSync(file));
+    const sheet = workbook.getWorksheet('Activity Log');
+    if (!sheet) throw new Error('Worksheet "Activity Log" not found');
+    const rows = [];
+    sheet.eachRow((row) => rows.push(EXPECTED_HEADER.map((_, index) => row.getCell(index + 1).value ?? '')));
+    const headerIndex = rows.findIndex((row) => EXPECTED_HEADER.every((name, index) => row[index] === name));
+    if (headerIndex === -1) throw new Error('Unexpected columns in "Activity Log"');
+    return rows.slice(headerIndex + 1).filter((row) => row[2])
+        .map(([time, department, label, type, action, window]) => [time, keyOf(DEPARTMENTS, department), label, type, action, keyOf(WINDOWS, window)]);
+}
+
+function readOldExport(file) {
+    const rows = readWorksheet(fs.readFileSync(file, 'utf8'), 'Transaction Logs');
+    const header = rows.shift() || [];
+    if (EXPECTED_HEADER.some((name, index) => header[index] !== name)) {
+        throw new Error(`Unexpected columns in "Transaction Logs": ${header.join(' | ')}`);
+    }
+    return rows.reverse(); // the old export is newest-first
+}
+
+// Minimal reader for Excel 2003 XML ("SpreadsheetML"), which is what the dashboard exported before 2026-12-30.
 function readWorksheet(xml, name) {
     const sheets = [...xml.matchAll(/<(?:ss:)?Worksheet\b[^>]*?(?:ss:)?Name="([^"]*)"[^>]*>([\s\S]*?)<\/(?:ss:)?Worksheet>/g)];
     const sheet = sheets.find((match) => decodeXml(match[1]) === name);

@@ -12,13 +12,21 @@
 </head>
 <body>
 
-<div class="container">
+<section id="kioskIdleScreen" hidden class="kiosk-idle-screen" role="button" tabindex="0"
+         aria-label="Tap anywhere to start ticketing" onclick="showKioskHome()"
+         onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();showKioskHome()}">
+    <img id="kioskIdleImage" class="kiosk-idle-media" alt="Kiosk information">
+    <video id="kioskIdleVideo" class="kiosk-idle-media" muted playsinline hidden></video>
+</section>
+
+<div id="kioskHome" class="container">
     <div class="card main-container-card">
         <div class="card-body p-5">
             <div class="text-center mb-4">
                 <img src="/res/PSA-removebg-preview.png" alt="PSA Logo" class="psa-logo">
                 <h1 class="font-weight-bold mb-2">Get Your Queue Ticket</h1>
                 <p class="lead">Select a service to get started</p>
+                <p id="seatStatus" class="seat-status" role="status">Seat information unavailable</p>
                 <div class="gold-divider"></div>
             </div>
 

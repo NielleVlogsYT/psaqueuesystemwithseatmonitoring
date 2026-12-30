@@ -2,219 +2,210 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>PSA Queuing - Department Selection</title>
-    
-    <link rel="stylesheet" href="/vendor/bootstrap.min.css">
-    <link rel="stylesheet" href="/vendor/fontawesome.min.css">
-    <link rel="stylesheet" href="css/dashboard.css">
+    <link rel="icon" type="image/png" href="/res/PSA.png">
     <link href="/vendor/fonts.css" rel="stylesheet">
-    <link rel="icon" type="image/png" href="./res/PSA.png">
-    <script src="/vendor/jquery.slim.min.js"></script>
-    <script src="/vendor/bootstrap.bundle.min.js"></script>
-    
+    <link href="/vendor/boxicons.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="/css/admin_dashboard.css">
+    <script src="/js/admin-dashboard-theme.js"></script>
     <script src="/socket.io/socket.io.js"></script>
 
     <style>
-        body { animation: fadeIn 0.6s ease-in-out forwards; font-family: 'Inter', sans-serif; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, rgba(1, 61, 129, 0.25), rgba(7, 112, 233, 0.25)), url('./res/Philippine-Statistics-Authority-PSA.png') center / cover fixed; color: #1f2a3a; }
-        
-        @keyframes fadeIn { 0% { opacity: 0; } 100% { opacity: 1; } }
-
+        /* Only what admin_dashboard.css does not have */
         @media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }
 
-        .overlay { background: rgba(123, 145, 148, 0.8); border-radius: 20px; padding: 20px; padding-left: 50px; padding-right: 50px; border-color: white; }
+        #staffEmail { overflow: hidden; color: #dbe5f7; font-size: 0.875rem; text-overflow: ellipsis; }
 
-        .select-dept-btn { transition: transform 0.2s ease, box-shadow 0.2s ease; }
-        .select-dept-btn:hover { transform: translateY(-3px); box-shadow: 0 8px 16px rgba(0, 0, 0, 0.2);}
-        .modal-content { border-radius: 24px; overflow: hidden; }
-        .modal-overlay { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(15, 23, 42, 0.75); z-index: 1050; padding: 1rem; }
-        .modal-overlay.active { display: flex; }
-        .modal-box { background: #1a2a3d; border-radius: 24px; max-width: 540px; width: 100%; box-shadow: 0 20px 60px rgba(15, 23, 42, 0.5); padding: 2.5rem 1.5rem; text-align: center; position: relative; }
-        .modal-header { border-bottom: none; padding: 1.5rem 1.5rem 0.75rem; }
-        .modal-actions { display: flex; justify-content: center; gap: 1rem; margin-top: 2rem; }
-        .modal-btn { padding: 0.75rem 2rem; border-radius: 20px; border: 1px solid transparent; font-weight: 700; cursor: pointer; transition: transform 0.1s ease, box-shadow 0.15s ease; font-size: 1rem; }
-        .modal-btn:hover { transform: translateY(-2px); box-shadow: 0 10px 20px rgba(15, 23, 42, 0.25); }
-        .btn-cancel { background: #f1f5f9; color: #1a2a3d; border-color: #f1f5f9; }
-        .btn-confirm { background: #ef4444; color: #ffffff; }
-        .modal-icon { font-size: 3rem; margin-bottom: 1.5rem; }
-        .modal-text { margin: 1rem 0 0; color: #cbd5e1; line-height: 1.6; font-size: 1rem; }
-        .modal-title { font-weight: 800; letter-spacing: 0.02em; color: #f1f5f9; font-size: 1.75rem; }
-        .modal-body { padding: 0 1.5rem 1.75rem; color: #cbd5e1; }
-        .password-status { min-height: 20px; font-size: 0.9rem; font-weight: 700; text-align: center; }
-        #alert-modal .modal-actions { justify-content: center; }
-        #alert-modal .modal-btn { min-width: 120px; }
-        .window-btn-group { display: grid; gap: 0.95rem; margin-top: 1rem; }
-        .window-choice-btn { width: 100%; min-height: 56px; border-radius: 14px; font-size: 1rem; font-weight: 700; transition: transform 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease; }
-        .window-choice-btn:hover { transform: translateY(-2px); box-shadow: 0 12px 24px rgba(26, 65, 138, 0.14); }
-        .window-choice-btn.btn-outline-warning { border-color: #f59e0b; background: #fffbeb; }
-        .sign-out-btn { border-radius: 8px; }
+        .counter { max-width: 1216px; margin: 0 auto; padding: 32px 28px; }
+        .counter-title { color: var(--heading); font-size: 1.75rem; line-height: 1.2; }
+        .counter-title + p, .lane p { color: var(--text-secondary); }
+
+        /* One row per department; the columns line up, so Window 1 sits above Window 1 */
+        .lane { display: grid; grid-template-columns: 248px minmax(0, 1fr); gap: 32px; padding: 28px 0; border-bottom: 1px solid var(--border); }
+        .lane h2 { margin-bottom: 4px; color: var(--heading); font-size: 1.25rem; line-height: 1.3; }
+        .lane p { font-size: 0.875rem; }
+        .lane .waiting { margin-top: 16px; color: var(--text-primary); }
+        .waiting strong { margin-right: 4px; font-size: 1.75rem; line-height: 1; font-variant-numeric: tabular-nums; }
+        .signs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+
+        /* A window looks like its counter sign: lit when open, grey when someone is on it */
+        .sign {
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            background: var(--surface);
+            color: var(--text-primary);
+            text-align: left;
+            transition: border-color 0.15s ease;
+        }
+        .sign-plate {
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            width: 100%;
+            height: 112px;
+            padding: 12px 16px;
+            background: var(--psa-blue);
+            color: #ffffff;
+            font-weight: 600;
+            transition: background-color 0.15s ease;
+        }
+        .sign-plate b { font-size: 3.5rem; font-weight: 700; line-height: 1; }
+        .sign-priority .sign-plate { background: var(--psa-gold); color: #182230; }
+        .sign-priority .sign-plate b { font-size: 1.75rem; line-height: 1.4; }
+        .sign:hover { border-color: var(--link); }
+        .sign:hover .sign-plate { background: var(--psa-blue-dark); }
+        .sign-priority:hover .sign-plate { background: #c5a320; }
+        .sign.in-use .sign-plate { background: var(--border); color: var(--text-secondary); }
+        .sign-info { display: block; width: 100%; min-height: 72px; padding: 12px 16px; }
+        .sign-status, .sign-detail { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .sign-status { font-size: 0.9375rem; font-weight: 600; }
+        .sign-detail { color: var(--text-secondary); font-size: 0.875rem; }
+
+        .notice { padding-top: 20px; color: var(--text-secondary); font-size: 0.875rem; }
+
+        .profile-list { display: grid; gap: 16px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-soft); }
+        .profile-list dt { color: var(--text-secondary); font-size: 0.875rem; }
+        .profile-list dd { font-weight: 600; overflow-wrap: anywhere; }
+        #profileRoleBadge { margin-bottom: 20px; }
+
+        @media (max-width: 1000px) {
+            .lane { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+        }
+        @media (max-width: 640px) {
+            .counter { padding: 20px 16px; }
+            .signs { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+            .sign-plate { height: 108px; }
+            .navbar-account { flex-wrap: wrap; gap: 8px; }
+            #staffEmail { width: 100%; }
+            .navbar-account .btn-logout { flex: auto; padding: 0 8px; white-space: nowrap; }
+        }
     </style>
-</head> 
-<body class="bg-light">
-    <div class="container py-5 overlay">
-        <div class="d-flex align-items-center justify-content-between mb-4 border-bottom pb-3">
-            <div class="w-100 mt-4">
-                <div class="alert alert-info bg-white shadow-sm d-flex align-items-center" 
-                    style="border-left: 15px solid #17a2b8; border-radius: 30px; padding: 1rem 1.5rem;">  
-                    
-                    <div class="mr-4">
-                        <img src="res/PSA.png" alt="PSA Logo" style="height: 100px; width: auto;">
-                    </div>
-                    
-                    <div>
-                        <h4 class="alert-heading text-primary font-weight-bold mb-1npm ">
-                            <i class="fas fa-info-circle"></i> Queue Control Menu
-                        </h4>
-                        <p class="text-muted mb-0">
-                            Select a department to manage its queue tickets.
-                        </p>
-                    </div>
-                                    
-                    <div class="text-right ml-auto">
-                        <span id="staffEmail" class="d-block mb-2 text-black font-weight-bold">Loading...</span>            
-                        <div class="d-flex gap-2 justify-content-end">
-                            <button type="button" class="btn btn-info sign-out-btn" id="btnProfile">
-                                <i class="fas fa-user"></i> Profile
-                            </button>
-                            <button type="button" class="btn btn-warning sign-out-btn" id="btnAdminMode" style="display: none;">
-                                <i class="fas fa-lock"></i> Admin Mode
-                            </button>
-                            <button type="button" class="btn btn-danger sign-out-btn" id="btnLogout">
-                                <i class="fas fa-sign-out-alt"></i> Sign Out
-                            </button>
-                        </div>
-                    </div>
+</head>
+<body>
+    <div id="page">
+        <header class="navbar">
+            <div class="navbar-logo-section">
+                <span class="logo-button"><img src="/res/PSA.png" alt=""></span>
+                <div>
+                    <h1>Philippine Statistics Authority</h1>
+                    <h2>Queue Control Menu</h2>
                 </div>
             </div>
-        </div>
+            <div class="navbar-account">
+                <span id="staffEmail">Loading...</span>
+                <button type="button" class="btn-logout" id="btnProfile">Profile</button>
+                <button type="button" class="btn-logout" id="btnAdminMode" hidden>Admin Mode</button>
+                <button type="button" class="btn-logout" id="btnLogout">Sign Out</button>
+            </div>
+        </header>
 
-        <div class="row">
-            <div class="col-md-6 mb-4">
-                <div class="card h-100 shadow-sm border-0" style="border-top: 15px solid #369baf !important; border-radius: 25px;">
-                    <div class="card-body text-center p-5">
-                        <i class="fas fa-id-card fa-3x mb-3 text-info"></i>
-                        <h4 class="card-title font-weight-bold">National ID</h4>
-                        <p class="card-text text-muted mb-4">PhilSys National ID registration, updates, and related ID processing services.</p>
-                        <button class="btn btn-info btn-lg px-5 font-weight-bold select-dept-btn" data-dept="national_id" data-deptname="National ID" style="width: 100%;">Select Department</button>
-                    </div>
-                </div>
-            </div>
-            
-            <div class="col-md-6 mb-4">
-                <div class="card h-100 shadow-sm border-0" style="border-top: 15px solid #1a418a !important; border-radius: 25px;">
-                    <div class="card-body text-center p-5">
-                        <i class="fas fa-file-signature fa-3x mb-3 text-primary"></i>
-                        <h4 class="card-title font-weight-bold">Civil Registration</h4>
-                        <p class="card-text text-muted mb-4">Birth, marriage, and death certificate issuance, amendments, and copies.</p>
-                        <button class="btn btn-primary btn-lg px-5 font-weight-bold select-dept-btn" data-dept="civil_registration" data-deptname="Civil Registration" style="width: 100%;">Select Department</button>
-                    </div>
-                </div>
-            </div>
-        </div>
+        <main class="counter">
+            <h1 class="counter-title">Choose your window</h1>
+            <p>Select the window you are assigned to and start calling tickets.</p>
 
-        <div class="card border-info mt-4 bg-white shadow-sm " style="border-radius: 20px;">
-            <div class="card-body">
-                <h5 class="card-title text-info"><i class="fas fa-info-circle"></i> System Notice</h5>
-                <p class="card-text text-muted mb-0">This menu securely connects to the real-time server. Your active session is currently being monitored by the System Administrator. Please select your assigned department to begin calling tickets.</p>
+            <section class="lane" aria-labelledby="laneNational">
+                <div>
+                    <h2 id="laneNational">National ID</h2>
+                    <p>PhilSys registration, updates, and related ID processing</p>
+                    <p class="waiting" data-waiting="national"><strong>-</strong> waiting</p>
+                </div>
+                <div class="signs">
+                    <button type="button" class="sign" data-dept="national_id" data-deptname="National ID" data-queue="national" data-window="window1" data-windowname="Window 1">
+                        <span class="sign-plate">Window <b>1</b></span>
+                        <span class="sign-info"><span class="sign-status">Checking...</span><span class="sign-detail"></span></span>
+                    </button>
+                    <button type="button" class="sign" data-dept="national_id" data-deptname="National ID" data-queue="national" data-window="window2" data-windowname="Window 2">
+                        <span class="sign-plate">Window <b>2</b></span>
+                        <span class="sign-info"><span class="sign-status">Checking...</span><span class="sign-detail"></span></span>
+                    </button>
+                    <button type="button" class="sign" data-dept="national_id" data-deptname="National ID" data-queue="national" data-window="window3" data-windowname="Window 3">
+                        <span class="sign-plate">Window <b>3</b></span>
+                        <span class="sign-info"><span class="sign-status">Checking...</span><span class="sign-detail"></span></span>
+                    </button>
+                    <button type="button" class="sign sign-priority" data-dept="national_id" data-deptname="National ID" data-queue="national" data-window="priorityWindow" data-windowname="Priority Window">
+                        <span class="sign-plate">Window <b>Priority</b></span>
+                        <span class="sign-info"><span class="sign-status">Checking...</span><span class="sign-detail"></span></span>
+                    </button>
+                </div>
+            </section>
+
+            <section class="lane" aria-labelledby="laneCivil">
+                <div>
+                    <h2 id="laneCivil">Civil Registration</h2>
+                    <p>Birth, marriage, and death certificate issuance, amendments, and copies</p>
+                    <p class="waiting" data-waiting="civil"><strong>-</strong> waiting</p>
+                </div>
+                <div class="signs">
+                    <button type="button" class="sign" data-dept="civil_registration" data-deptname="Civil Registration" data-queue="civil" data-window="window1" data-windowname="Window 1">
+                        <span class="sign-plate">Window <b>1</b></span>
+                        <span class="sign-info"><span class="sign-status">Checking...</span><span class="sign-detail"></span></span>
+                    </button>
+                    <button type="button" class="sign" data-dept="civil_registration" data-deptname="Civil Registration" data-queue="civil" data-window="window2" data-windowname="Window 2">
+                        <span class="sign-plate">Window <b>2</b></span>
+                        <span class="sign-info"><span class="sign-status">Checking...</span><span class="sign-detail"></span></span>
+                    </button>
+                </div>
+            </section>
+
+            <p class="notice">The System Administrator can see your active session.</p>
+        </main>
+    </div>
+
+    <div class="modal-overlay" id="profileModal" role="dialog" aria-modal="true" aria-label="User profile">
+        <div class="modal-box">
+            <button type="button" class="modal-close-btn" data-close aria-label="Close">&times;</button>
+            <div class="modal-icon"><i class="bx bx-user" aria-hidden="true"></i></div>
+            <h2 id="profileName" class="modal-title">Loading...</h2>
+            <span id="profileRoleBadge" class="badge badge-blue">Loading...</span>
+            <dl class="profile-list">
+                <div><dt>Employee ID</dt><dd id="profileEmpId">Loading...</dd></div>
+                <div><dt>Email Address</dt><dd id="profileEmail">Loading...</dd></div>
+            </dl>
+            <div class="modal-actions">
+                <button type="button" class="modal-btn btn-cancel" data-close>Close</button>
+                <button type="button" class="modal-btn" id="btnChangePassword">Change Password</button>
             </div>
         </div>
     </div>
 
-    <div class="modal fade" id="windowModal" tabindex="-1" role="dialog" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered" role="document">
-            <div class="modal-content">
-                <div class="modal-header bg-light">
-                    <h5 class="modal-title font-weight-bold" style="color: #1a428a;">Choose Operating Window</h5>
-                    <button type="button" class="close" data-dismiss="modal" aria-label="Close">
-                        <span aria-hidden="true">&times;</span>
-                    </button>
-                </div>
-                
-                <div class="modal-body text-center p-4">
-                    <p class="text-muted mb-2">You are assigned to:</p>
-                    <h4 id="modalDeptNameDisplay" class="font-weight-bold text-dark mb-4">Department Name</h4>
-                    
-                    <p class="font-weight-bold mb-3">Select the operating window you will use for this session.</p>
-                    
-                    <div class="window-btn-group">
-                        <button class="btn btn-outline-primary btn-lg window-choice-btn" data-window="window1">Window 1</button>
-                        <button class="btn btn-outline-primary btn-lg window-choice-btn" data-window="window2">Window 2</button>
-                        <button class="btn btn-outline-primary btn-lg window-choice-btn" data-window="window3">Window 3</button>
-                        <button class="btn btn-outline-warning btn-lg window-choice-btn text-dark font-weight-bold" data-window="priorityWindow">Priority Window</button>
-                    </div>
-                </div>
+    <div class="modal-overlay" id="passwordModal" role="dialog" aria-modal="true" aria-labelledby="passwordModalTitle">
+        <div class="modal-box">
+            <button type="button" class="modal-close-btn" data-close aria-label="Close">&times;</button>
+            <h2 id="passwordModalTitle" class="modal-title">Change Password</h2>
+            <p class="modal-text" id="passwordRules">Password must be at least 8 characters with uppercase, lowercase, number, and special character.</p>
+            <div class="input-group">
+                <label for="pwdCurrentPassword">Current Password</label>
+                <input type="password" id="pwdCurrentPassword" autocomplete="current-password">
             </div>
-        </div>  
+            <div class="input-group">
+                <label for="pwdNewPassword">New Password</label>
+                <input type="password" id="pwdNewPassword" autocomplete="new-password" aria-describedby="passwordRules">
+            </div>
+            <div class="input-group">
+                <label for="pwdConfirmPassword">Confirm New Password</label>
+                <input type="password" id="pwdConfirmPassword" autocomplete="new-password">
+            </div>
+            <div id="passwordUpdateStatus" class="status-msg" role="status"></div>
+            <div class="modal-actions">
+                <button type="button" class="modal-btn btn-cancel" data-close>Cancel</button>
+                <button type="button" class="modal-btn" id="btnSavePassword">Save Password</button>
+            </div>
+        </div>
     </div>
 
-    <div class="modal fade" id="profileModal" tabindex="-1" role="dialog" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered" role="document">
-            <div class="modal-content">
-                <div class="modal-header bg-info text-white border-0">
-                    <h5 class="modal-title font-weight-bold"><i class="fas fa-user-circle"></i> User Profile</h5>
-                    <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">
-                        <span aria-hidden="true">&times;</span>
-                    </button>
-                </div>
-                <div class="modal-body p-4 text-center">
-                    <i class="fas fa-user-tie fa-4x text-info mb-3"></i>
-                    
-                    <h4 id="profileName" class="font-weight-bold text-dark mb-0">Loading Data...</h4>
-                    
-                    <span id="profileRoleBadge" class="badge badge-primary mt-2 mb-4 px-3 py-2" style="font-size: 0.9rem;">LOADING...</span>
-                    
-                    <div class="text-left bg-light p-3 rounded">
-                        <div class="mb-2">
-                            <label class="text-muted small font-weight-bold mb-0">Employee ID</label>
-                            <p id="profileEmpId" class="font-weight-bold text-dark mb-0">Loading Data...</p>
-                        </div>
-                        <div>
-                            <label class="text-muted small font-weight-bold mb-0">Email Address</label>
-                            <p id="profileEmail" class="font-weight-bold text-dark mb-0">Loading Data...</p>
-                        </div>
-                    </div>
-                </div>
-                <div class="modal-footer bg-light border-0 justify-content-between">
-                    <button type="button" class="btn btn-outline-secondary font-weight-bold" data-dismiss="modal">Close</button>
-                    <button type="button" class="btn btn-warning font-weight-bold" id="btnChangePassword">
-                        <i class="fas fa-key"></i> Change Password
-                    </button>
-                </div>
-            </div>
-        </div>  
-    </div>
-
-    <div class="modal fade" id="passwordModal" tabindex="-1" role="dialog" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered" role="document">
-            <div class="modal-content">
-                <div class="modal-header bg-warning text-dark border-0">
-                    <h5 class="modal-title font-weight-bold text-dark"><i class="fas fa-key"></i> Change Password</h5>
-                    <button type="button" class="close text-dark" data-dismiss="modal" aria-label="Close">
-                        <span aria-hidden="true">&times;</span>
-                    </button>
-                </div>
-                <div class="modal-body p-4">
-                    <div class="form-group">
-                        <label class="font-weight-bold text-dark" for="pwdCurrentPassword">Current Password</label>
-                        <input type="password" class="form-control" id="pwdCurrentPassword" autocomplete="current-password" placeholder="Enter current password">
-                    </div>
-                    <div class="form-group">
-                        <label class="font-weight-bold text-dark" for="pwdNewPassword">New Password</label>
-                        <input type="password" class="form-control" id="pwdNewPassword" autocomplete="new-password" placeholder="Enter new password">
-                    </div>
-                    <div class="form-group mb-2">
-                        <label class="font-weight-bold text-dark" for="pwdConfirmPassword">Confirm New Password</label>
-                        <input type="password" class="form-control" id="pwdConfirmPassword" autocomplete="new-password" placeholder="Re-enter new password">
-                    </div>
-                    <div class="small text-muted mb-3">Password must be at least 8 characters with uppercase, lowercase, number, and special character.</div>
-                    <div id="passwordUpdateStatus" class="password-status"></div>
-                </div>
-                <div class="modal-footer bg-light border-0">
-                    <button type="button" class="btn btn-outline-secondary font-weight-bold" data-dismiss="modal">Cancel</button>
-                    <button type="button" class="btn btn-warning font-weight-bold" id="btnSavePassword">
-                        <i class="fas fa-save"></i> Save Password
-                    </button>
-                </div>
+    <div class="modal-overlay" id="custom-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" aria-describedby="modal-text">
+        <div class="modal-box">
+            <button type="button" class="modal-close-btn" data-close aria-label="Close">&times;</button>
+            <div class="modal-icon"><i id="modal-icon" aria-hidden="true"></i></div>
+            <h2 id="modal-title" class="modal-title">Confirm</h2>
+            <p id="modal-text" class="modal-text">Are you sure?</p>
+            <div class="modal-actions">
+                <button type="button" class="modal-btn btn-cancel" data-close>Cancel</button>
+                <button type="button" id="modal-confirm-btn" class="modal-btn">Confirm</button>
             </div>
         </div>
     </div>
@@ -232,19 +223,52 @@
         document.title = `${appConfig.systemName || 'PSA Queuing'} - Department Selection`;
         const auth = { get currentUser() { return getLocalSession(); } };
         const signOut = async () => {
-            localStorage.removeItem('psa_local_session');
+            try {
+                await fetch('/api/local-logout', { method: 'POST' });
+            } finally {
+                localStorage.removeItem('psa_local_session');
+            }
         };
         const socket = io();
+        socket.on('login_required', () => { window.location.href = '/login.html'; });
 
-        let selectedDepartmentId = "";
+        // --- POPUPS ---
+        const page = document.getElementById('page');
+        let modalOpener = null;
+
+        function openModal(id) {
+            const modal = document.getElementById(id);
+            modalOpener = document.activeElement;
+            modal.classList.add('active');
+            page.inert = true; // keeps Tab inside the popup
+            modal.querySelector('input, .btn-cancel').focus();
+        }
+
+        function closeModal(id) {
+            const modal = document.getElementById(id);
+            if (!modal.classList.contains('active')) return;
+            modal.classList.remove('active');
+            page.inert = false;
+            modalOpener?.focus();
+        }
+
+        document.querySelectorAll('.modal-overlay').forEach(modal => {
+            // mousedown, so dragging a text selection out of the popup does not close it
+            modal.addEventListener('mousedown', (e) => { if (e.target === modal) closeModal(modal.id); });
+            modal.querySelectorAll('[data-close]').forEach(btn => btn.addEventListener('click', () => closeModal(modal.id)));
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.key !== 'Escape') return;
+            document.querySelectorAll('.modal-overlay.active').forEach(modal => closeModal(modal.id));
+        });
 
         // --- ROLE VISIBILITY LOGIC ---
         const userRole = localStorage.getItem('psa_role');
         const adminButtonEl = document.getElementById('btnAdminMode');
         
-        // Hide Admin Button by default, only show if role is exactly 'admin'
-        if (userRole === 'admin') {
-            adminButtonEl.style.display = 'block';
+        // Hide Admin Button by default, only show for admins and super admins
+        if (['admin', 'superadmin'].includes(userRole)) {
+            adminButtonEl.hidden = false;
         }
 
         // --- AUTHENTICATION & REGISTRATION ---
@@ -264,7 +288,7 @@
                 if (!user) return;
                 
                 // Open the modal and set the known email immediately
-                $('#profileModal').modal('show');
+                openModal('profileModal');
                 document.getElementById('profileEmail').innerText = user.email;
                 
                 try {
@@ -282,7 +306,7 @@
 
                         // Update Modal DOM Elements
                         document.getElementById('profileName').innerText = fullName;
-                        document.getElementById('profileRoleBadge').innerText = (emp.role || "Controller").toUpperCase();
+                        document.getElementById('profileRoleBadge').innerText = emp.role || "Controller";
                         document.getElementById('profileEmpId').innerText = emp.employeeId || "Not Assigned";
                     } else {
                         throw new Error("User email not found in database.");
@@ -290,7 +314,7 @@
                 } catch (err) {
                     console.error("Error fetching from database:", err);
                     document.getElementById('profileName').innerText = "Data Unavailable";
-                    document.getElementById('profileRoleBadge').innerText = "ERROR";
+                    document.getElementById('profileRoleBadge').innerText = "Error";
                     document.getElementById('profileEmpId').innerText = "Data Unavailable";
                 }
             });
@@ -312,9 +336,9 @@
             document.getElementById('pwdConfirmPassword').value = '';
             const status = document.getElementById('passwordUpdateStatus');
             status.innerText = '';
-            status.style.color = '#1e293b';
-            $('#profileModal').modal('hide');
-            $('#passwordModal').modal('show');
+            status.className = 'status-msg';
+            closeModal('profileModal');
+            openModal('passwordModal');
         }
 
         const btnChangePassword = document.getElementById('btnChangePassword');
@@ -337,29 +361,29 @@
                 const status = document.getElementById('passwordUpdateStatus');
 
                 if (!user || !user.email) {
-                    status.style.color = '#dc2626';
+                    status.className = 'status-msg text-error';
                     status.innerText = 'No active user session found.';
                     return;
                 }
                 if (!currentPassword || !newPassword || !confirmPassword) {
-                    status.style.color = '#dc2626';
+                    status.className = 'status-msg text-error';
                     status.innerText = 'Please fill in all password fields.';
                     return;
                 }
                 if (newPassword !== confirmPassword) {
-                    status.style.color = '#dc2626';
+                    status.className = 'status-msg text-error';
                     status.innerText = 'New password and confirmation do not match.';
                     return;
                 }
                 const passwordError = validatePassword(newPassword);
                 if (passwordError) {
-                    status.style.color = '#dc2626';
+                    status.className = 'status-msg text-error';
                     status.innerText = passwordError;
                     return;
                 }
 
                 btnSavePassword.disabled = true;
-                status.style.color = '#1e293b';
+                status.className = 'status-msg';
                 status.innerText = 'Updating password...';
 
                 try {
@@ -373,12 +397,12 @@
                         if (!response.ok || !result.success) throw new Error(result.error || 'Failed to change password.');
                     }
 
-                    status.style.color = '#16a34a';
+                    status.className = 'status-msg text-success';
                     status.innerText = 'Password changed successfully.';
-                    setTimeout(() => $('#passwordModal').modal('hide'), 1200);
+                    setTimeout(() => closeModal('passwordModal'), 1200);
                 } catch (error) {
                     console.error('Password change failed:', error);
-                    status.style.color = '#dc2626';
+                    status.className = 'status-msg text-error';
                     status.innerText = error.message;
                 } finally {
                     btnSavePassword.disabled = false;
@@ -386,33 +410,42 @@
             });
         }
 
-        // --- REDIRECT LOGIC ---
-        document.querySelectorAll('.select-dept-btn').forEach(btn => {
-            btn.addEventListener('click', (e) => {
-                selectedDepartmentId = e.target.getAttribute('data-dept');
-                const deptDisplayName = e.target.getAttribute('data-deptname');
-                const priorityBtn = document.querySelector('.window-choice-btn[data-window="priorityWindow"]');
-                const window3Btn = document.querySelector('.window-choice-btn[data-window="window3"]');
+        // --- LIVE WINDOW STATUS ---
+        const signs = document.querySelectorAll('.sign');
+        let activeUsers = null; // null until the server sends the list
+        let queueState = null;
 
-                document.getElementById('modalDeptNameDisplay').innerText = deptDisplayName;
-                if (selectedDepartmentId === 'civil_registration') {
-                    priorityBtn.style.display = 'none';
-                    window3Btn.style.display = 'none';
-                } else {
-                    priorityBtn.style.display = 'block';
-                    window3Btn.style.display = 'block';
-                }
-                $('#windowModal').modal('show');
+        function renderCounter() {
+            signs.forEach(sign => {
+                const { deptname, windowname, queue, window: windowKey } = sign.dataset;
+                // The TV display matches staff locations the same way
+                const staff = activeUsers?.find(({ location }) => {
+                    const place = (location || '').toLowerCase();
+                    return place.includes(deptname.toLowerCase()) && place.includes(windowname.toLowerCase());
+                });
+                const ticket = queueState?.currentServing?.[queue]?.[windowKey]?.label;
+                const who = staff && (staff.email === auth.currentUser?.email ? 'you' : staff.email);
+
+                sign.classList.toggle('in-use', Boolean(staff));
+                sign.title = who ? `In use by ${who}` : '';
+                sign.querySelector('.sign-status').textContent = !activeUsers ? 'Checking...' : staff ? `In use by ${who.split('@')[0]}` : 'Open';
+                sign.querySelector('.sign-detail').textContent = ticket ? `Serving ${ticket}` : '';
             });
-        });
+            document.querySelectorAll('[data-waiting]').forEach(el => {
+                el.querySelector('strong').textContent = queueState?.waitingQueue?.[el.dataset.waiting]?.length ?? '-';
+            });
+        }
 
-        document.querySelectorAll('.window-choice-btn').forEach(btn => {
-            btn.addEventListener('click', (e) => {
-                const selectedWindow = e.target.getAttribute('data-window');
-                const deptDisplayName = document.getElementById('modalDeptNameDisplay').innerText;
-                const windowDisplayName = e.target.innerText;
+        socket.on('active_users_list', (users) => { activeUsers = users || []; renderCounter(); });
+        socket.on('queue_update', (state) => { queueState = state; renderCounter(); });
+        socket.on('connect', () => socket.emit('request_queue_update'));
+        socket.on('disconnect', () => { activeUsers = queueState = null; renderCounter(); });
 
-                $('#windowModal').modal('hide');
+        // --- REDIRECT LOGIC ---
+        // A window in use stays clickable: the server decides who gets it
+        signs.forEach(sign => {
+            sign.addEventListener('click', () => {
+                const { dept: selectedDepartmentId, deptname: deptDisplayName, window: selectedWindow, windowname: windowDisplayName } = sign.dataset;
 
                 const targetRoutes = {
                     national_id: {
@@ -503,112 +536,22 @@
             });
         }
 
-        function closeConfirmModal() {
-            const overlay = document.getElementById('custom-modal');
-            if (overlay) overlay.classList.remove('active');
-        }
-
-        function closeAlertModal() {
-            const overlay = document.getElementById('alert-modal');
-            if (overlay) overlay.classList.remove('active');
-        }
-
-        function showAlertModal(type, message) {
-            let overlay = document.getElementById('alert-modal');
-            if (!overlay) {
-                overlay = document.createElement('div');
-                overlay.id = 'alert-modal';
-                overlay.className = 'modal-overlay';
-                overlay.innerHTML = `
-                    <div class="modal-box">
-                        <button class="close-btn-modal" id="close-alert-btn" style="position: absolute; top: 15px; right: 15px; background: none; border: none; font-size: 1.5rem; cursor: pointer; color: #999;">&times;</button>
-                        <i id="alert-icon" class="modal-icon"></i>
-                        <p id="alert-text" class="modal-text"></p>
-                        <div class="modal-actions">
-                            <button id="alert-ok-btn" class="modal-btn btn-confirm">OK</button>
-                        </div>
-                    </div>`;
-                document.body.appendChild(overlay);
-                document.getElementById('close-alert-btn').addEventListener('click', closeAlertModal);
-                document.getElementById('alert-ok-btn').addEventListener('click', closeAlertModal);
-            }
-
-            const iconObj = document.getElementById('alert-icon');
-            const textObj = document.getElementById('alert-text');
-            const okBtn = document.getElementById('alert-ok-btn');
-
+        function showConfirmModal(type, onConfirm) {
             const configs = {
-                success: { icon: 'fas fa-check-circle', color: '#22c55e' },
-                error: { icon: 'fas fa-exclamation-circle', color: '#ef4444' }
+                exit: { title: 'Sign Out', text: 'Are you sure you want to sign out?', icon: 'bx bx-log-out' },
+                admin: { title: 'Admin Mode', text: 'Are you sure you want to go to the admin dashboard?', icon: 'bx bx-lock-alt' }
             };
 
             const cfg = configs[type];
-            iconObj.className = `${cfg.icon} modal-icon`;
-            iconObj.style.color = cfg.color;
-            textObj.innerText = message;
-            okBtn.style.background = cfg.color;
-
-            overlay.classList.add('active');
-        }
-
-        function showConfirmModal(type, onConfirm, data) {
-            let overlay = document.getElementById('custom-modal');
-            if (!overlay) {
-                overlay = document.createElement('div');
-                overlay.id = 'custom-modal';
-                overlay.className = 'modal-overlay';
-                overlay.innerHTML = `
-                    <div class="modal-box">
-                        <button class="close-btn-modal" id="close-modal-btn" style="position: absolute; top: 15px; right: 15px; background: none; border: none; font-size: 1.5rem; cursor: pointer; color: #666;">&times;</button>
-                        <i id="modal-icon" class="modal-icon"></i>
-                        <h2 id="modal-title" class="modal-title">Confirm</h2>
-                        <p id="modal-text" class="modal-text">Are you sure?</p>
-                        <div class="modal-actions">
-                            <button class="modal-btn btn-cancel" id="btn-modal-cancel">Cancel</button>
-                            <button id="modal-confirm-btn" class="modal-btn btn-confirm">Confirm</button>
-                        </div>
-                    </div>`;
-                document.body.appendChild(overlay);
-                document.getElementById('btn-modal-cancel').addEventListener('click', closeConfirmModal);
-                document.getElementById('close-modal-btn').addEventListener('click', closeConfirmModal);
-            }
-
-            const titleObj = document.getElementById('modal-title');
-            const textObj = document.getElementById('modal-text');
-            const iconObj = document.getElementById('modal-icon');
-            const confirmBtn = document.getElementById('modal-confirm-btn');
-
-            const configs = {
-                exit: { title: 'Sign Out', text: 'Are you sure you want to sign out?', icon: 'fas fa-sign-out-alt', color: 'var(--psa-red, #e74c3c)' },
-                admin: { title: 'Admin Mode', text: 'Are you sure you want to go to the admin dashboard?', icon: 'fas fa-lock', color: '#f59e0b' },
-                password: { title: 'Change Password', text: `Change the password for ${data}?`, icon: 'fas fa-key', color: '#e74c3c' }
-            };
-
-            const cfg = configs[type];
-            titleObj.innerText = cfg.title;
-            textObj.innerText = cfg.text;
-            iconObj.className = `${cfg.icon} modal-icon`;
-            iconObj.style.color = cfg.color;
-            confirmBtn.style.background = cfg.color;
-
-            confirmBtn.onclick = () => {
-                closeConfirmModal();
+            document.getElementById('modal-title').innerText = cfg.title;
+            document.getElementById('modal-text').innerText = cfg.text;
+            document.getElementById('modal-icon').className = cfg.icon;
+            document.getElementById('modal-confirm-btn').onclick = () => {
+                closeModal('custom-modal');
                 onConfirm();
             };
-
-            overlay.classList.add('active');
+            openModal('custom-modal');
         }
-    </script>
-    <script>
-        document.addEventListener("DOMContentLoaded", () => {
-            document.body.classList.add("fade-in");
-        });
-
-        window.addEventListener("pageshow", (event) => {
-            if (event.persisted) {
-                document.body.classList.add("fade-in");
-            }
-        });
     </script>
 </body>
 </html>
