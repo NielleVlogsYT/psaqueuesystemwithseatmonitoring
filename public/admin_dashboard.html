@@ -278,7 +278,7 @@
                     <button class="modal-close-btn" id="deleteRangeClose" aria-label="Close">&times;</button>
                     <div class="modal-icon danger"><i class="fas fa-trash-alt"></i></div>
                     <h2 class="modal-title">Delete Ticket Logs by Time Range</h2>
-                    <p class="modal-text">Specify the start and end date/time for log deletion. This action will permanently remove matching records from both live ticket logs and archived history.</p>
+                    <p class="modal-text">Specify the start and end date/time for log deletion. This action will permanently remove matching records from both live ticket logs and archived history. If the range includes today, it also clears the live queue (waiting and being served) and restarts numbering.</p>
                     <div class="input-group">
                         <label for="deleteRangeStart">Start (inclusive)</label>
                         <input id="deleteRangeStart" type="datetime-local" />

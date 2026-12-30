@@ -266,12 +266,12 @@ function showConfirmModal(type, onConfirm, subject) {
         resetQueues: { title: 'Resetting All Queues to 0', text: 'Are you sure you want to reset all queues to 0? Every waiting ticket is cleared and the logs move to Master History.', icon: 'fas fa-sync-alt', danger: true, action: 'Reset All' },
         resetDailyQueues: { title: 'Resetting Today\'s Queues to 0', text: 'Are you sure you want to reset today\'s queues to 0? Today\'s ticket logs are permanently deleted.', icon: 'fas fa-calendar-day', danger: true, action: 'Reset Today' },
         banUser: { title: 'Banning a User', text: 'Are you sure you want to ban this user?', icon: 'fas fa-user-slash', danger: true, action: 'Ban User' },
-        makeAdmin: { title: 'Changing User Role to Admin', text: 'Are you sure you want to change this user role to admin?', icon: 'fas fa-user-shield', action: 'Make Admin' },
+        makeAdmin: { title: 'Changing User Role to Admin', text: 'Are you sure you want to make this user an admin?', icon: 'fas fa-user-shield', action: 'Make Admin' },
         makeSuperAdmin: { title: 'Changing User Role to Super Admin', text: 'Are you sure you want to make this user a super admin? They will be able to manage accounts and sign staff out.', icon: 'fas fa-user-shield', action: 'Make Super Admin' },
         deleteUser: { title: 'Delete User', text: 'Are you sure you want to delete this user?', icon: 'fas fa-user-times', danger: true, action: 'Delete User' },
         removeAnnouncement: { title: 'Remove Announcement', text: 'Remove this line from the list? The TV changes when you press Save to TV.', icon: 'fas fa-trash', danger: true, action: 'Remove' },
         deleteLog: { title: 'Delete Log Entry', text: 'Are you sure you want to delete this log entry? This cannot be undone.', icon: 'fas fa-trash', danger: true, action: 'Delete' },
-        deleteRange: { title: 'Delete Logs by Range', text: 'Permanently delete all logs from this range? This cannot be undone.', icon: 'fas fa-trash', danger: true, action: 'Delete Range' },
+        deleteRange: { title: 'Delete Logs by Range', text: 'Permanently delete all logs from this range? If that includes today, the live queue is cleared too. This cannot be undone.', icon: 'fas fa-trash', danger: true, action: 'Delete Range' },
         removeMedia: { title: 'Remove Kiosk Media', text: 'Remove this item from the kiosk idle display?', icon: 'fas fa-trash', danger: true, action: 'Remove' }
     };
 
@@ -1105,7 +1105,7 @@ const modalObserver = new MutationObserver(() => {
     const top = [...document.querySelectorAll('.modal-overlay.active, .modal-blur-overlay.active')].pop();
     document.querySelectorAll('.sidebar, .navbar, .section').forEach(el => { el.inert = Boolean(top); });
     if (!top) lastPageFocus?.focus({ preventScroll: true });
-    else if (!top.contains(document.activeElement)) top.querySelector('.input-group input:not([readonly]), .btn-cancel, .modal-close-btn').focus();
+    else if (!top.contains(document.activeElement)) (top.querySelector('.input-group input:not([readonly])') || top.querySelector('.btn-cancel, .modal-close-btn')).focus();
 });
 function watchModal(overlay) { modalObserver.observe(overlay, { attributeFilter: ['class'] }); }
 document.querySelectorAll('.modal-overlay, .modal-blur-overlay').forEach(watchModal);
