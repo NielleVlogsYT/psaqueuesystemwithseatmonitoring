@@ -67,8 +67,13 @@ export async function initControllerSession({ elementId, pageLocation, allowedRo
     });
 
     renderUserInfo(elementId, user.email, role);
-    registerActiveUser({ email: user.email, role, pageLocation });
-    registerControllerWindow({ dept, windowKey, email: user.email });
+    // Also after a lost connection: the server closes the window when the connection ends.
+    const register = () => {
+        registerActiveUser({ email: user.email, role, pageLocation });
+        registerControllerWindow({ dept, windowKey, email: user.email });
+    };
+    authSocket.on('connect', register);
+    if (authSocket.connected) register();
 
     authSocket.on('window_lock_error', (err) => {
         showWindowLockErrorModal(err.message);

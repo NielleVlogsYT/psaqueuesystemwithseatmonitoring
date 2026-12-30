@@ -1,6 +1,6 @@
 # PSA Queuing — local PC and LAN setup
 
-Double-click **start_psa_queuing_local.bat** in the project folder. It starts the local server, opens the login page, and displays the addresses for the kiosk, queue display, and other computers. `start_app.bat` opens the same launcher.
+Double-click **start_psa_queuing_local.bat** in the project folder. It starts the local server, opens the login page, and displays the addresses for the kiosk, queue display, and other computers. `start_app.bat` opens the same launcher. If PSA Queuing is already running, the launcher opens it instead of starting a second copy.
 
 Ticketing needs no internet connection, cloud account, or email service. Only the optional [online ticket page](#online-ticket-page-optional) uses the internet. Browser libraries, icons, charts, and fonts are included in `public/vendor`. Accounts, passwords, queues, and reports are stored on this PC. This distribution always runs in local mode, including when older cloud environment variables are present.
 

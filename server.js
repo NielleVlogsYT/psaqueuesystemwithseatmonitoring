@@ -41,7 +41,6 @@ const uri = process.env.MONGODB_URI || "mongodb://127.0.0.1:27017";
 const client = LOCAL_MODE ? null : new MongoClient(uri);
 
 let db;
-let adminOTPs = {};
 let requeueTimers = {};
 const localSessions = new Map();
 const LOCAL_SESSION_COOKIE = 'psa_local_session';
@@ -231,6 +230,15 @@ async function getLocalAccount(req) {
     return account && account.role !== 'banned' ? account : null;
 }
 
+// Capital letters do not matter; an exact match wins if old records differ only by them.
+async function findAccount(email) {
+    const typed = String(email || '').trim();
+    const accounts = await db.collection('employee_accounts').find({}).toArray();
+    return accounts.find(account => account.email === typed)
+        || accounts.find(account => String(account.email).toLowerCase() === typed.toLowerCase())
+        || null;
+}
+
 function endLocalSessions(email) {
     for (const [token, session] of localSessions) {
         if (session.email === email) localSessions.delete(token);
@@ -281,6 +289,11 @@ async function ensureLocalAdminAccount() {
     if (!LOCAL_MODE || !db) return;
 
     const existing = await db.collection('employee_accounts').findOne({ email: LOCAL_ADMIN_EMAIL });
+    if (!existing?.passwordHash) {
+        // The built-in account was renamed or deleted: bringing it back would bring back its default password.
+        const superAdmins = await db.collection('employee_accounts').find({ role: 'superadmin' }).toArray();
+        if (superAdmins.some(account => account.passwordHash)) return;
+    }
     const adminProfile = {
         email: LOCAL_ADMIN_EMAIL,
         role: 'superadmin',
@@ -323,7 +336,23 @@ async function ensureDailyTicketReset() {
     }
 }
 
-async function performDailyReset() {
+// A reset that stopped halfway leaves logs in both collections, so the ones already copied are skipped.
+async function copyLogsToHistory(logs) {
+    const oldest = logs.reduce((time, log) => Math.min(time, Date.parse(log.iso_timestamp) || time), Infinity);
+    const copied = await db.collection('master_history').find({ iso_timestamp: { $gte: new Date(oldest) } }).toArray();
+    const copiedIds = new Set(copied.map(log => log._id));
+    const missing = logs.filter(log => !copiedIds.has(log._id));
+    if (missing.length) await db.collection('master_history').insertMany(missing.map(log => ({ ...log, archivedAt: new Date() })));
+}
+
+// One reset at a time: a second one would clear tickets issued after the first.
+let dailyReset = null;
+function performDailyReset() {
+    dailyReset ??= runDailyReset().finally(() => { dailyReset = null; });
+    return dailyReset;
+}
+
+async function runDailyReset() {
     try {
         const today = getTodayString();
         console.log(`🕛 Performing nightly reset for ${today}...`);
@@ -332,8 +361,7 @@ async function performDailyReset() {
         const logsToArchive = await db.collection('ticket_logs')
             .find({ iso_timestamp: { $lt: cutoff } }).toArray();
         if (logsToArchive.length > 0) {
-            const archivedLogs = logsToArchive.map(l => ({ ...l, archivedAt: new Date() }));
-            await db.collection('master_history').insertMany(archivedLogs);
+            await copyLogsToHistory(logsToArchive);
             console.log(`✅ Archived ${logsToArchive.length} ticket log entries to master_history.`);
         }
 
@@ -389,7 +417,7 @@ function scheduleMidnightReset() {
     const delay = nextMidnight.getTime() - now.getTime();
     console.log(`🕛 Next queue reset scheduled for 12:00 AM PH/SG (${nextMidnight.toISOString()}).`);
     setTimeout(async () => {
-        await performDailyReset();
+        await ensureDailyTicketReset(); // does nothing if a ticket already started the new day
         scheduleMidnightReset();
     }, delay);
 }
@@ -707,14 +735,14 @@ app.post('/api/local-login', async (req, res) => {
     try {
         if (!LOCAL_MODE) return res.status(404).json({ success: false, error: 'Local login is disabled' });
 
-        const email = String(req.body.email || '').trim();
         const password = String(req.body.password || '');
-        if (!email || !password) return res.status(400).json({ success: false, error: 'Email and password are required' });
+        if (!req.body.email || !password) return res.status(400).json({ success: false, error: 'Email and password are required' });
 
-        const account = await db.collection('employee_accounts').findOne({ email });
+        const account = await findAccount(req.body.email);
         if (!account || account.role === 'banned' || !verifyPassword(password, account.passwordHash)) {
             return res.status(401).json({ success: false, error: 'Invalid email or password' });
         }
+        const { email } = account;
 
         for (const [token, session] of localSessions) {
             if (session.expiresAt <= Date.now()) localSessions.delete(token);
@@ -791,62 +819,12 @@ app.post('/api/local-change-password', async (req, res) => {
     }
 });
 
-app.post('/api/send-welcome-email', async (req, res) => {
-    if (LOCAL_MODE) return res.json({ success: true, localMode: true });
-
-    const { email, tempPassword, firstName } = req.body;
-
-    const htmlContent = `
-        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #ddd; border-radius: 10px;">
-            <h2 style="color: #2c5364; text-align: center;">Welcome to PSA Queuing!</h2>
-            <p>Hello ${firstName || 'Staff'},</p>
-            <p>An administrator has created an account for you. Below are your temporary login credentials:</p>
-            <div style="background-color: #f4f4f4; padding: 15px; border-radius: 5px; text-align: center; margin: 20px 0;">
-                <p style="margin: 0; color: #333;"><strong>Email:</strong> ${email}</p>
-                <p style="margin: 10px 0 0 0; color: #333;"><strong>Temporary Password:</strong> <span style="font-family: monospace; font-size: 1.2em; color: #d9534f;">${tempPassword}</span></p>
-            </div>
-            <p style="color: #666; font-size: 0.9em;"><em>For security reasons, please log in and change your password immediately.</em></p>
-            <br>
-            <p style="color: #333;">Best Regards,<br><strong>System Administrator</strong></p>
-        </div>
-    `;
-
-    try {
-        // PASTE YOUR GOOGLE SCRIPT WEB APP URL HERE:
-        const scriptUrl = 'https://script.google.com/macros/s/AKfycbxfVjlbaPs6vZPItf_cXPzPcDVFhMDhLbZym3kvV4hb2eOOywa6o7ZLGNGPgLZZ64ztHw/exec'; 
-
-        const response = await fetch(scriptUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                to: email,
-                subject: 'Welcome to PSA Queuing - Your Account Details',
-                html: htmlContent
-            })
-        });
-
-        const result = await response.json();
-        
-        if (result.success) {
-            res.json({ success: true });
-        } else {
-            console.error("Google Script Error:", result.error);
-            res.status(500).json({ success: false, error: 'Failed to trigger email via Google' });
-        }
-    } catch (error) {
-        console.error("Bridge connection failed:", error);
-        res.status(500).json({ success: false, error: 'Network error reaching email bridge' });
-    }
-});
-
-
 // PRE-FLIGHT CHECK: Duplicate validation
 app.post('/api/check-user-exists', requireSuperAdmin, async (req, res) => {
     try {
         const { email, employeeId } = req.body;
         
-        const existingEmail = await db.collection('employee_accounts').findOne({ email: email });
-        if (existingEmail) return res.json({ exists: true, field: 'Email' });
+        if (await findAccount(email)) return res.json({ exists: true, field: 'Email' });
         
         const existingEmpId = await db.collection('employee_accounts').findOne({ employeeId: employeeId });
         if (existingEmpId) return res.json({ exists: true, field: 'Employee ID' });
@@ -889,7 +867,8 @@ app.post('/api/update-user', requireSuperAdmin, async (req, res) => {
 
         const account = await db.collection('employee_accounts').findOne({ email: oldEmail });
         if (!account) return res.status(404).json({ success: false, error: 'User account not found' });
-        if (email !== oldEmail && await db.collection('employee_accounts').findOne({ email })) {
+        const sameEmail = await findAccount(email);
+        if (sameEmail && sameEmail.email !== oldEmail) {
             return res.status(409).json({ success: false, error: 'An account with this email already exists' });
         }
 
@@ -968,6 +947,10 @@ app.get('/api/get-employee', requireLocalLogin, async (req, res) => {
 
 app.post('/api/set-role', requireSuperAdmin, refuseOwnAccount, async (req, res) => {
     const body = { ...req.body };
+    // Only the create form sends a password; without one, a mistyped email must not make a new account.
+    const account = await findAccount(body.email);
+    if (!account && !body.localPassword) return res.status(404).json({ success: false, error: 'No account has this email' });
+    body.email = account ? account.email : String(body.email || '').trim();
     if (LOCAL_MODE && body.localPassword) {
         body.passwordHash = hashPassword(body.localPassword);
         delete body.localPassword;
@@ -986,11 +969,14 @@ app.post('/api/set-role', requireSuperAdmin, refuseOwnAccount, async (req, res) 
 
 app.post('/api/ban-user', requireSuperAdmin, refuseOwnAccount, async (req, res) => {
     try {
-        const { email } = req.body;
+        const account = await findAccount(req.body?.email);
+        if (!account) return res.status(404).json({ success: false, error: 'No account has this email' });
         await db.collection('employee_accounts').updateOne(
-            { email: email },
+            { email: account.email },
             { $set: { role: 'banned', updatedAt: new Date() } }
         );
+        endLocalSessions(account.email);
+        io.emit('force_logout_signal', account.email);
         res.json({ success: true });
     } catch (err) {
         res.status(500).json({ success: false, error: err.message });
@@ -1012,19 +998,6 @@ app.delete('/api/delete-user/:email', requireSuperAdmin, refuseOwnAccount, async
         console.error(`[SERVER] Failed to delete user:`, err.message);
         res.status(500).json({ success: false, error: err.message });
     }
-});
-
-app.post('/api/request-admin-otp', (req, res) => {
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
-    adminOTPs[req.body.email] = otp;
-    console.log(`\n🔑 ADMIN OTP for ${req.body.email}: ${otp}\n`);
-    res.json({ success: true });
-});
-
-app.post('/api/verify-admin-otp', (req, res) => {
-    const { email, otp } = req.body;
-    if (adminOTPs[email] === otp) { delete adminOTPs[email]; res.json({ success: true }); }
-    else { res.json({ success: false, error: "Invalid OTP." }); }
 });
 
 app.get('/api/system-logs/:folder', async (req, res) => {
@@ -1050,7 +1023,8 @@ app.get('/api/system-logs/:folder', async (req, res) => {
             if (dateFilter) Object.assign(filter, dateFilter);
         }
         
-        if (collectionName === 'ticket_logs') {
+        // liveOnly keeps the admin page fast: the history grows every day.
+        if (collectionName === 'ticket_logs' && req.query.liveOnly !== 'true') {
             const [liveLogs, historyLogs] = await Promise.all([
                 db.collection('ticket_logs').find(filter).sort({ iso_timestamp: -1 }).toArray(),
                 db.collection('master_history').find(filter).sort({ iso_timestamp: -1 }).toArray()
@@ -1132,254 +1106,6 @@ app.post('/api/log-user-logout', requireLocalLogin, async (req, res) => {
     }
 });
 
-app.get('/api/ticket-statistics', async (req, res) => {
-    try {
-        if (!db) return res.json({ success: false, error: "Database not connected" });
-
-        const now = new Date();
-        const weekMs = 7 * 24 * 60 * 60 * 1000;
-        const oldestWindow = new Date(now.getTime() - (6 * weekMs));
-        const dateFilter = { iso_timestamp: { $gte: oldestWindow } };
-
-        const [ticketLogs, masterLogs] = await Promise.all([
-            db.collection('ticket_logs').find({ action: 'ISSUED', ...dateFilter }).toArray(),
-            db.collection('master_history').find({ action: 'ISSUED', ...dateFilter }).toArray()
-        ]);
-
-        const allLogs = [...ticketLogs, ...masterLogs];
-        const logs = deduplicateLogs(allLogs);
-        const weekData = [];
-
-        for (let i = 5; i >= 0; i--) {
-            const weekEnd = new Date(now.getTime() - (i * weekMs));
-            const weekStart = new Date(weekEnd.getTime() - weekMs);
-            
-            weekData.push({
-                start: weekStart,
-                end: weekEnd,
-                label: `${weekStart.toLocaleDateString(undefined, {month:'short', day:'numeric'})} - ${weekEnd.toLocaleDateString(undefined, {month:'short', day:'numeric'})}`,
-                national: 0,
-                civil: 0
-            });
-        }
-
-        logs.forEach(log => {
-            const timestamp = log.iso_timestamp ? new Date(log.iso_timestamp) : new Date(log.timestamp || log.timestamp_readable || log.archivedAt || Date.now());
-            const logTime = timestamp.getTime();
-            const bucket = weekData.find(w => logTime >= w.start.getTime() && logTime <= w.end.getTime());
-            if (bucket) {
-                if (log.department === 'national') bucket.national++;
-                else if (log.department === 'civil') bucket.civil++;
-            }
-        });
-
-        const labels = weekData.map(w => w.label);
-        const national = weekData.map(w => w.national);
-        const civil = weekData.map(w => w.civil);
-
-        res.json({ success: true, weekLabels: labels, national, civil });
-    } catch (err) { 
-        res.status(500).json({ success: false, error: err.message }); 
-    }
-});
-
-app.get('/api/daily-transactions', async (req, res) => {
-    try {
-        if (!db) return res.json({ success: false, error: "Database not connected" });
-        const requestedDate = req.query.date || getTodayString();
-        const dateFilter = buildDateFilter(requestedDate) || buildDateFilter(getTodayString());
-        const filter = { action: 'ISSUED', ...(dateFilter || {}) };
-        
-        const liveOnly = req.query.liveOnly === 'true';
-
-        if (liveOnly) {
-            // Only retrieve from ticket_logs (live data)
-            const logs = await db.collection('ticket_logs').find(filter).toArray();      
-            let total = 0, national = 0, civil = 0;
-            logs.forEach(log => {
-                total++;
-                if (log.department === 'national') national++;
-                else if (log.department === 'civil') civil++;
-            });
-            return res.json({ success: true, total, national, civil });
-        }
-
-        const [ticketLogs, masterHistory] = await Promise.all([
-            db.collection('ticket_logs').find(filter).toArray(),
-            db.collection('master_history').find(filter).toArray()
-        ]);
-
-        const allLogs = deduplicateLogs([...ticketLogs, ...masterHistory]);
-          
-        let total = 0, national = 0, civil = 0;
-        allLogs.forEach(log => {
-            total++;
-            if (log.department === 'national') national++;
-            else if (log.department === 'civil') civil++;
-        });
-        
-        res.json({ success: true, total, national, civil });
-    } catch (err) { res.status(500).json({ success: false, error: err.message }); }
-});
-
-app.get('/api/national-id-ticket-categories', async (req, res) => {
-    try {
-        if (!db) return res.status(500).json({ success: false, error: "Database not connected" });
-        const requestedDate = req.query.date || getTodayString();
-        const dateFilter = buildDateFilter(requestedDate) || buildDateFilter(getTodayString());
-        const query = { department: 'national', action: 'ISSUED', ...(dateFilter || {}) };
-        
-        const liveOnly = req.query.liveOnly === 'true';
-
-        if (liveOnly) {
-            const tickets = await db.collection('ticket_logs').find(query).toArray();
-            let regularCount = 0, priorityCount = 0, updatingCount = 0;
-            tickets.forEach(ticket => {
-                if (ticket.isUpdating === true || ticket.isUpdating === 'true' || String(ticket.customerType || ticket.category || '').toLowerCase() === 'follow up' || /-(?:F|U)-/i.test(ticket.label || '')) updatingCount++;
-                else if (ticket.isPriority === true || ticket.isPriority === 'true' || String(ticket.customerType || ticket.category || '').toLowerCase() === 'priority' || /-P-/i.test(ticket.label || '')) priorityCount++;
-                else regularCount++;
-            });
-            return res.json({ success: true, regular: regularCount, priority: priorityCount, updating: updatingCount });
-        }
-
-        const [liveTickets, historyTickets] = await Promise.all([
-            db.collection('ticket_logs').find(query).toArray(),
-            db.collection('master_history').find(query).toArray()
-        ]);
-        
-        const nationalIdTickets = deduplicateLogs([...liveTickets, ...historyTickets]);
-
-        let regularCount = 0, priorityCount = 0, updatingCount = 0;
-        nationalIdTickets.forEach(ticket => {
-            if (ticket.isUpdating === true || ticket.isUpdating === 'true' || String(ticket.customerType || ticket.category || '').toLowerCase() === 'follow up' || /-(?:F|U)-/i.test(ticket.label || '')) updatingCount++;
-            else if (ticket.isPriority === true || ticket.isPriority === 'true' || String(ticket.customerType || ticket.category || '').toLowerCase() === 'priority' || /-P-/i.test(ticket.label || '')) priorityCount++;
-            else regularCount++;
-        });
-
-        res.json({ success: true, regular: regularCount, priority: priorityCount, updating: updatingCount });
-    } catch (err) { res.status(500).json({ success: false, error: err.message }); }
-});
-
-app.get('/api/civil-registration-ticket-categories', async (req, res) => {
-    try {
-        if (!db) return res.status(500).json({ success: false, error: "Database not connected" });
-        const requestedDate = req.query.date || getTodayString();
-        const dateFilter = buildDateFilter(requestedDate) || buildDateFilter(getTodayString());
-        const query = { department: 'civil', action: 'ISSUED', ...(dateFilter || {}) };
-        
-        const liveOnly = req.query.liveOnly === 'true';
-
-        if (liveOnly) {
-            const tickets = await db.collection('ticket_logs').find(query).toArray();
-            let regular = 0, priority = 0, lcro = 0;
-            tickets.forEach(t => { 
-                const clientType = String(t.customerType || t.category || '').toLowerCase();
-                if (t.isLcro === true || t.isLcro === 'true' || clientType === 'lcro' || /^(?:LCRO[-_ ]*CLIENT[-_ ]*|CR-L-)/i.test(t.label || '')) lcro++;
-                else if (t.isPriority === true || t.isPriority === 'true' || clientType === 'priority' || /-P-/i.test(t.label || '')) priority++;
-                else regular++; 
-            });
-            return res.json({ success: true, regular, priority, lcro });
-        }
-
-        const [liveTickets, historyTickets] = await Promise.all([
-            db.collection('ticket_logs').find(query).toArray(),
-            db.collection('master_history').find(query).toArray()
-        ]);
-
-        const tickets = deduplicateLogs([...liveTickets, ...historyTickets]);
-        
-        let regular = 0, priority = 0, lcro = 0;
-        tickets.forEach(t => { 
-            const clientType = String(t.customerType || t.category || '').toLowerCase();
-            if (t.isLcro === true || t.isLcro === 'true' || clientType === 'lcro' || /^(?:LCRO[-_ ]*CLIENT[-_ ]*|CR-L-)/i.test(t.label || '')) lcro++;
-            else if (t.isPriority === true || t.isPriority === 'true' || clientType === 'priority' || /-P-/i.test(t.label || '')) priority++;
-            else regular++; 
-        });
-        res.json({ success: true, regular, priority, lcro });
-    } catch (err) { res.status(500).json({ success: false, error: err.message }); }
-});
-
-app.get('/api/civil-registration-ticket-status-summary', async (req, res) => {
-    try {
-        if (!db) return res.status(500).json({ success: false, error: "Database not connected" });
-        const requestedDate = req.query.date || getTodayString();
-        const dateFilter = buildDateFilter(requestedDate) || buildDateFilter(getTodayString());
-        const match = { department: 'civil', action: { $in: ['COMPLETED', 'TERMINATED', 'REQUEUED'] }, ...(dateFilter || {}) };
-        
-        const liveOnly = req.query.liveOnly === 'true';
-
-        if (liveOnly) {
-            // Only retrieve from ticket_logs (live data)
-            const docs = await db.collection('ticket_logs').find(match).toArray();
-            const summaryMap = { COMPLETED: 0, TERMINATED: 0, REQUEUED: 0 };
-            docs.forEach(doc => { if (summaryMap[doc.action] !== undefined) summaryMap[doc.action]++; });
-            return res.json({
-                success: true,
-                completed: summaryMap['COMPLETED'],
-                terminated: summaryMap['TERMINATED'],
-                requeued: summaryMap['REQUEUED']
-            });
-        }
-
-        // Original behavior: combine both collections
-        const [liveDocs, historyDocs] = await Promise.all([
-            db.collection('ticket_logs').find(match).toArray(),
-            db.collection('master_history').find(match).toArray()
-        ]);
-
-        const allDocs = deduplicateLogs([...liveDocs, ...historyDocs]);
-        const summaryMap = { COMPLETED: 0, TERMINATED: 0, REQUEUED: 0 };
-        allDocs.forEach(doc => { if (summaryMap[doc.action] !== undefined) summaryMap[doc.action]++; });
-        
-        res.json({ 
-            success: true, 
-            completed: summaryMap['COMPLETED'], 
-            terminated: summaryMap['TERMINATED'], 
-            requeued: summaryMap['REQUEUED'] 
-        });
-    } catch (err) { res.status(500).json({ success: false, error: err.message }); }
-});
-
-app.get('/api/national-id-ticket-status-summary', async (req, res) => {
-    try {
-        if (!db) return res.status(500).json({ success: false, error: "Database not connected" });
-        const requestedDate = req.query.date || getTodayString();
-        const dateFilter = buildDateFilter(requestedDate) || buildDateFilter(getTodayString());
-        const match = { department: 'national', action: { $in: ['COMPLETED', 'TERMINATED', 'REQUEUED'] }, ...(dateFilter || {}) };
-        
-        const liveOnly = req.query.liveOnly === 'true';
-
-        if (liveOnly) {
-            const docs = await db.collection('ticket_logs').find(match).toArray();
-            const summaryMap = { COMPLETED: 0, TERMINATED: 0, REQUEUED: 0 };
-            docs.forEach(doc => { if (summaryMap[doc.action] !== undefined) summaryMap[doc.action]++; });
-            return res.json({ 
-                success: true, 
-                completed: summaryMap['COMPLETED'], 
-                terminated: summaryMap['TERMINATED'], 
-                requeued: summaryMap['REQUEUED'] 
-            });
-        }
-
-        // Original behavior: combine both collections
-        const [liveDocs, historyDocs] = await Promise.all([
-            db.collection('ticket_logs').find(match).toArray(),
-            db.collection('master_history').find(match).toArray()
-        ]);
-
-        const allDocs = deduplicateLogs([...liveDocs, ...historyDocs]);
-        const summaryMap = { COMPLETED: 0, TERMINATED: 0, REQUEUED: 0 };
-        allDocs.forEach(doc => { if (summaryMap[doc.action] !== undefined) summaryMap[doc.action]++; });
-        
-        res.json({ 
-            success: true, 
-            completed: summaryMap['COMPLETED'], 
-            terminated: summaryMap['TERMINATED'], 
-            requeued: summaryMap['REQUEUED'] 
-        });
-    } catch (err) { res.status(500).json({ success: false, error: err.message }); }
-});
-
 function deduplicateLogs(logs) {
     const seen = new Map();
     const deduplicated = [];
@@ -1393,155 +1119,31 @@ function deduplicateLogs(logs) {
     return deduplicated;
 }
 
-app.get('/api/ticket-logs-range', requireLocalAdmin, async (req, res) => {
-    try {
-        if (!db) return res.status(500).json({ success: false, error: "Database offline" });
-
-        const { start, end, department } = req.query;
-        if (!start || !end) return res.status(400).json({ success: false, error: "start and end required" });
-
-        const startDate = new Date(start);
-        startDate.setHours(0, 0, 0, 0);
-        const endDate = new Date(end);
-        endDate.setHours(23, 59, 59, 999);
-
-        const filter = { iso_timestamp: { $gte: startDate, $lte: endDate } };
-        if (department) filter.department = department;
-
-        const [live, history] = await Promise.all([
-            db.collection('ticket_logs').find(filter).toArray(),
-            db.collection('master_history').find(filter).toArray()
-        ]);
-
-        const logs = deduplicateLogs([...live, ...history]);
-        res.json({ success: true, logs, count: logs.length });
-    } catch (err) {
-        res.status(500).json({ success: false, error: err.message });
-    }
-});
-
-// New endpoint for yearly aggregated ticket statistics (combines both collections, resets yearly)
-app.get('/api/yearly-ticket-aggregate', async (req, res) => {
-    try {
-        if (!db) return res.status(500).json({ success: false, error: "Database offline" });
-
-        const currentYear = new Date().getFullYear();
-        const yearStart = new Date(currentYear, 0, 1);
-        const yearEnd = new Date(currentYear, 11, 31, 23, 59, 59, 999);
-
-        const filter = {
-            action: 'ISSUED',
-            iso_timestamp: { $gte: yearStart, $lte: yearEnd }
-        };
-
-        const [live, history] = await Promise.all([
-            db.collection('ticket_logs').find(filter).toArray(),
-            db.collection('master_history').find(filter).toArray()
-        ]);
-
-        const logs = deduplicateLogs([...live, ...history]);
-
-        // Aggregate by month and department
-        const monthlyData = {};
-        for (let month = 1; month <= 12; month++) {
-            monthlyData[month] = { national: 0, civil: 0 };
-        }
-
-        logs.forEach(log => {
-            const logDate = new Date(log.iso_timestamp || log.archivedAt || new Date());
-            const month = logDate.getMonth() + 1;
-            
-            if (log.department === 'national') {
-                monthlyData[month].national++;
-            } else if (log.department === 'civil') {
-                monthlyData[month].civil++;
-            }
-        });
-
-        // Format response
-        const monthlyNational = Array.from({ length: 12 }, (_, i) => monthlyData[i + 1].national);
-        const monthlyCivil = Array.from({ length: 12 }, (_, i) => monthlyData[i + 1].civil);
-
-        res.json({ 
-            success: true, 
-            year: currentYear,
-            monthlyNational, 
-            monthlyCivil, 
-            totalLogs: logs.length 
-        });
-    } catch (err) {
-        res.status(500).json({ success: false, error: err.message });
-    }
-});
-
-app.get('/api/admin-dashboard-summary', async (req, res) => {
-    try {
-        if (!db) return res.status(500).json({ success: false, error: 'Database offline' });
-
-        const today = getTodayString();
-        const currentYear = Number(today.slice(0, 4));
-        const todayFilter = buildDateFilter(today);
-        const [liveIssued, archivedIssued, liveCompletedToday, archivedCompletedToday] = await Promise.all([
-            db.collection('ticket_logs').find({ action: 'ISSUED' }).toArray(),
-            db.collection('master_history').find({ action: 'ISSUED' }).toArray(),
-            db.collection('ticket_logs').find({ action: 'COMPLETED', ...todayFilter }).toArray(),
-            db.collection('master_history').find({ action: 'COMPLETED', ...todayFilter }).toArray()
-        ]);
-
-        const issuedTickets = deduplicateLogs([...liveIssued, ...archivedIssued]);
-        const completedToday = deduplicateLogs([...liveCompletedToday, ...archivedCompletedToday]);
-        const monthlyNational = Array(12).fill(0);
-        const monthlyCivil = Array(12).fill(0);
-        let nationalToday = 0;
-        let civilToday = 0;
-
-        issuedTickets.forEach(ticket => {
-            const timestamp = new Date(ticket.iso_timestamp || ticket.archivedAt || 0);
-            if (Number.isNaN(timestamp.getTime())) return;
-
-            const phDate = new Date(timestamp.getTime() + PH_SG_UTC_OFFSET_MS);
-            const ticketDay = phDate.toISOString().slice(0, 10);
-            const month = phDate.getUTCMonth();
-            const isCurrentYear = phDate.getUTCFullYear() === currentYear;
-
-            if (ticket.department === 'national') {
-                if (ticketDay === today) nationalToday++;
-                if (isCurrentYear) monthlyNational[month]++;
-            } else if (ticket.department === 'civil') {
-                if (ticketDay === today) civilToday++;
-                if (isCurrentYear) monthlyCivil[month]++;
-            }
-        });
-
-        const servedToday = completedToday.filter(ticket => {
-            const timestamp = new Date(ticket.iso_timestamp || ticket.archivedAt || 0);
-            return !Number.isNaN(timestamp.getTime())
-                && new Date(timestamp.getTime() + PH_SG_UTC_OFFSET_MS).toISOString().slice(0, 10) === today;
-        }).length;
-
-        res.json({
-            success: true,
-            year: currentYear,
-            nationalToday,
-            civilToday,
-            servedToday,
-            allTimeTransactions: issuedTickets.length,
-            monthlyNational,
-            monthlyCivil
-        });
-    } catch (err) {
-        res.status(500).json({ success: false, error: err.message });
-    }
-});
-
 // --- 6. SOCKET.IO ---
 // The kiosk and public display never log in; every other event needs a staff login.
 const PUBLIC_EVENTS = ['issue_ticket', 'request_queue_update'];
 const ADMIN_EVENTS = ['reset_system', 'reset_queues', 'reset_Dailyqueues'];
 const SUPER_ADMIN_EVENTS = ['kick_user'];
+const WINDOW_EVENTS = ['assign_ticket', 'complete_ticket', 'terminate_ticket', 'requeue_ticket', 'register_controller_window'];
+const QUEUE_EVENTS = [...WINDOW_EVENTS, 'manual_requeue_waiting_ticket', 'acknowledge_requeue_ticket', 'manual_terminate_waiting_ticket'];
+
+// An unknown department or window would stop the server or lose the ticket.
+function isValidQueueMessage(event, data) {
+    if (!QUEUE_EVENTS.includes(event)) return true;
+    if (!Object.hasOwn(queueStore.currentServing, String(data?.dept))) return false;
+    return !WINDOW_EVENTS.includes(event)
+        || Object.hasOwn(queueStore.currentServing[data.dept], String(data.window ?? data.windowKey));
+}
+
+// The TV and kiosk have no login: they learn which windows are open, not who sits there.
+function sendActiveUsers(client) {
+    const users = [...new Map(Object.values(activeUsers).map(user => [`${user.email}|${user.location}`, user])).values()];
+    client.emit('active_users_list', getLocalSessionEmail(client.handshake) ? users : users.map(({ location }) => ({ location })));
+}
+const broadcastActiveUsers = () => io.sockets.sockets.forEach(sendActiveUsers);
 
 io.on('connection', (socket) => {
-    socket.use(async ([event], next) => {
+    socket.use(async ([event, data], next) => {
         if (PUBLIC_EVENTS.includes(event)) return next();
         try {
             const account = await getLocalAccount(socket.handshake);
@@ -1556,16 +1158,17 @@ io.on('connection', (socket) => {
             console.error('Login check failed:', err);
             return socket.emit('ticket_error', { error: 'Server error checking login' });
         }
+        if (!isValidQueueMessage(event, data)) return socket.emit('ticket_error', { error: 'Unknown department or window' });
         next();
     });
 
-    const uniqueActiveUsers = Array.from(new Map(Object.values(activeUsers).map(u => [u.email, u])).values());
-    socket.emit('active_users_list', uniqueActiveUsers);
+    sendActiveUsers(socket);
     socket.emit('seat_status', { text: shownSeatText });
 
     socket.on('register_active_user', async (data) => {
-        activeUsers[socket.id] = { email: socket.data.email, role: socket.data.role, location: data.location, lastSeen: new Date() };
-        await logEvent('auth_logs', { email: socket.data.email, action: 'LOGIN', location: data.location });
+        const location = typeof data?.location === 'string' ? data.location : '';
+        activeUsers[socket.id] = { email: socket.data.email, role: socket.data.role, location, lastSeen: new Date() };
+        await logEvent('auth_logs', { email: socket.data.email, action: 'LOGIN', location });
         broadcastActiveUsers();
     });
 
@@ -1574,11 +1177,12 @@ io.on('connection', (socket) => {
         const { email } = socket.data;
         const lockKey = `${dept}_${windowKey}`;
 
-        if (windowLocks[lockKey] && windowLocks[lockKey] !== email) {
+        if (windowLocks[lockKey] && windowLocks[lockKey].email !== email) {
             socket.emit('window_lock_error', { message: `The ${getWindowName(windowKey)} in ${getDepartmentName(dept)} is already controlled by another staff.` });
             return;
         } else {
-            windowLocks[lockKey] = email;
+            windowLocks[lockKey] ??= { email, pages: new Set() };
+            windowLocks[lockKey].pages.add(socket.id);
         }
     });
 
@@ -1588,8 +1192,7 @@ io.on('connection', (socket) => {
         try {
             const logs = await db.collection('ticket_logs').find({}).toArray();
             if (logs.length > 0) {
-                const archivedLogs = logs.map(l => ({ ...l, archivedAt: new Date() }));
-                await db.collection('master_history').insertMany(archivedLogs);
+                await copyLogsToHistory(logs);
             }
 
             await db.collection('ticket_logs').deleteMany({});
@@ -1867,16 +1470,19 @@ io.on('connection', (socket) => {
 
     socket.on('update_user_location', (location) => {
         if (activeUsers[socket.id]) {
-            activeUsers[socket.id].location = location;
+            activeUsers[socket.id].location = typeof location === 'string' ? location : '';
             activeUsers[socket.id].lastSeen = new Date();
             broadcastActiveUsers();
         }
     });
 
-    socket.on('kick_user', (email) => {
-        if (!email) return;
-        endLocalSessions(email);
-        io.emit('force_logout_signal', email);
+    socket.on('kick_user', async (email, reply) => {
+        const account = await findAccount(email).catch(() => null);
+        if (account) {
+            endLocalSessions(account.email);
+            io.emit('force_logout_signal', account.email);
+        }
+        if (typeof reply === 'function') reply(Boolean(account));
     });
 
     socket.on('user_logout', () => {
@@ -1887,22 +1493,13 @@ io.on('connection', (socket) => {
     });
 
     socket.on('disconnect', () => {
-        const userSession = activeUsers[socket.id];
-        if (userSession) {
-            for (const [lockKey, owner] of Object.entries(windowLocks)) {
-                if (owner === userSession.email) {
-                    delete windowLocks[lockKey];
-                }
-            }
+        for (const [lockKey, { pages }] of Object.entries(windowLocks)) {
+            pages.delete(socket.id);
+            if (!pages.size) delete windowLocks[lockKey]; // free once every page showing this window is closed
         }
         delete activeUsers[socket.id];
         broadcastActiveUsers();
     });
-
-    const broadcastActiveUsers = () => {
-        const unique = Array.from(new Map(Object.values(activeUsers).map(u => [u.email, u])).values());
-        io.emit('active_users_list', unique);
-    };
 });
 
 const HOST = process.env.HOST || '0.0.0.0';

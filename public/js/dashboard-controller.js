@@ -30,9 +30,9 @@ document.addEventListener("DOMContentLoaded", () => {
     socket.on('login_required', () => { window.location.href = '/login.html'; });
     socket.on('connect', () => {
         socket.emit('request_queue_update');
-        // Periodic refresh every 2 seconds as backup
-        setInterval(() => socket.emit('request_queue_update'), 2000);
     });
+    // Periodic refresh every 2 seconds as backup; volatile requests are not saved up while offline
+    setInterval(() => socket.volatile.emit('request_queue_update'), 2000);
 
     // Start timer update interval (updates every second)
     setInterval(updateAllTimers, 1000);
@@ -58,7 +58,9 @@ document.addEventListener("DOMContentLoaded", () => {
                 return;
             }
 
-            const windowName = formatControllerWindowName(WINDOW || '');
+            // Both departments have a Window 1, so say which one, as the first call does.
+            const department = DEPT === 'civil' ? 'Civil Registration' : 'National ID';
+            const windowName = `${department} ${formatControllerWindowName(WINDOW || '')}`;
 
             socket.emit('repeat_voice', { ticketNumber, windowName });
         });

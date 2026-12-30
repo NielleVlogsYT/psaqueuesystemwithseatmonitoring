@@ -128,8 +128,11 @@ document.getElementById('btnKick').addEventListener('click', () => {
     const status = document.getElementById('kickStatus');
     status.className = email ? 'status-msg text-success' : 'status-msg text-error';
     if (!email) return status.innerText = 'Please enter an email.';
-    socket.emit('kick_user', email);
-    status.innerText = `Sign-out request sent for ${email}.`;
+    status.innerText = '';
+    socket.emit('kick_user', email, (found) => {
+        status.className = found ? 'status-msg text-success' : 'status-msg text-error';
+        status.innerText = found ? `${email} was signed out.` : 'No account has this email.';
+    });
     document.getElementById('kickEmail').value = ''; 
     setTimeout(() => document.getElementById('kickStatus').innerText = '', 4000);
 });
@@ -149,7 +152,6 @@ const handleAccessChange = async (endpoint, successMsg, role) => {
             status.className = "status-msg text-success";
             status.innerText = successMsg;
             document.getElementById('accessEmail').value = '';
-            if (endpoint === '/api/ban-user') socket.emit('kick_user', email);
             loadCreatedAccounts(); 
         } else {
             status.innerText = data.error || "The account could not be updated.";
@@ -761,16 +763,15 @@ const loadSystemLogs = async () => {
         const filterDept = document.getElementById('ticketLogDeptFilter').value;
         
         let url = '/api/system-logs/ticket_logs';
-        const params = new URLSearchParams();
+        const params = new URLSearchParams({ liveOnly: 'true' });
         if (filterDate) params.append('date', filterDate);
         if (filterDept) params.append('department', filterDept);
-        if (params.toString()) url += '?' + params.toString();
+        url += '?' + params.toString();
         
         const response = await fetch(url);
         const data = await response.json();
         if (data.success && Array.isArray(data.logs)) {
-            // Ensure we display only active ticket_logs entries (exclude archived/master history records)
-            systemLogs = data.logs.filter(l => !l.archivedAt);
+            systemLogs = data.logs;
         } else {
             systemLogs = [];
         }
@@ -946,6 +947,7 @@ document.querySelectorAll('.user-management-tab').forEach(button => {
         const showAccounts = button.dataset.userTab === 'accounts';
         document.getElementById('createAccountPanel').hidden = showAccounts;
         document.getElementById('userAccountsPanel').hidden = !showAccounts;
+        if (showAccounts) loadCreatedAccounts(); // includes accounts made in the create form
         document.querySelectorAll('.user-management-tab').forEach(tab => {
             tab.classList.toggle('active', tab === button);
             tab.setAttribute('aria-pressed', String(tab === button));

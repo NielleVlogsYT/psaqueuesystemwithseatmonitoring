@@ -258,7 +258,7 @@ async function runOfflineScenario(databaseEnv) {
             ['/api/set-role', 'POST'], ['/api/ban-user', 'POST'], ['/api/check-user-exists', 'POST'],
             ['/api/system-logs/delete_range', 'POST'], ['/api/announcements', 'PUT'], ['/api/delete-user/nobody@test.local', 'DELETE'],
             ['/api/system-logs/ticket_logs/000000000000000000000000', 'DELETE'], ['/api/system-logs/roles', 'GET'],
-            ['/api/system-logs/ticket_logs', 'GET'], ['/api/ticket-logs-range?start=2020-01-01&end=2020-01-02', 'GET']
+            ['/api/system-logs/ticket_logs', 'GET']
         ];
         for (const [url, method] of adminOnly) {
             for (const [cookie, status] of [['', 401], [staffCookie, 403]]) {
@@ -454,27 +454,13 @@ async function runOfflineScenario(databaseEnv) {
         let state = await event('queue_update', () => socket.emit('request_queue_update'));
         const ticket = state.waitingQueue.national.find(ticket => ticket.label === first.label);
         assert.ok(ticket);
-        const nationalCategories = await (await fetch(base + '/api/national-id-ticket-categories?liveOnly=true')).json();
-        assert.deepEqual({ regular: nationalCategories.regular, priority: nationalCategories.priority, updating: nationalCategories.updating },
-            { regular: 1, priority: 0, updating: 0 });
-        const civilCategories = await (await fetch(base + '/api/civil-registration-ticket-categories?liveOnly=true')).json();
-        assert.deepEqual({ regular: civilCategories.regular, priority: civilCategories.priority, lcro: civilCategories.lcro },
-            { regular: 0, priority: 0, lcro: 0 });
         state = await event('queue_update', () => socket.emit('assign_ticket', { dept: 'national', window: 'window1', ticketId: ticket.id }), state => state.currentServing.national.window1?.label === first.label);
         assert.equal(state.currentServing.national.window1.label, first.label);
         state = await event('queue_update', () => socket.emit('complete_ticket', { dept: 'national', window: 'window1' }));
         assert.equal(state.currentServing.national.window1, null);
-        const summary = await (await fetch(base + '/api/admin-dashboard-summary')).json();
-        const currentPhMonth = new Date(Date.now() + 8 * 60 * 60 * 1000).getUTCMonth();
-        assert.equal(summary.success, true);
-        assert.equal(summary.nationalToday, 1);
-        assert.equal(summary.civilToday, 0);
-        assert.equal(summary.servedToday, 1);
-        assert.equal(summary.allTimeTransactions, 1);
-        assert.equal(summary.monthlyNational[currentPhMonth], 1);
-        assert.equal(summary.monthlyCivil[currentPhMonth], 0);
         const logs = await (await fetch(base + '/api/system-logs/ticket_logs', adminHeaders)).json();
-        assert.match(JSON.stringify(logs), /COMPLETED/);
+        assert.deepEqual(logs.logs.map(log => [log.label, log.action]).reverse(), [[first.label, 'ISSUED'], [first.label, 'ASSIGNED'], [first.label, 'COMPLETED']]);
+        assert.equal(logs.logs.at(-1).customerType, 'Regular');
         const timeOf = action => new Date(logs.logs.find(log => log.action === action && log.label === first.label).iso_timestamp).getTime();
         assert.ok(timeOf('ASSIGNED') > timeOf('ISSUED'), 'the call keeps its own time, not the issue time');
         const defaultLines = await getAnnouncements();
@@ -494,7 +480,12 @@ async function runOfflineScenario(databaseEnv) {
         assert.ok(rangedLogs.logs.some(log => log.action === 'COMPLETED'));
         assert.equal((await fetch(`${base}/api/system-logs/ticket_logs?startDate=invalid&endDate=${phToday}`, adminHeaders)).status, 400);
         assert.equal((await fetch(`${base}/api/system-logs/ticket_logs?startDate=${phToday}&endDate=2020-01-01`, adminHeaders)).status, 400);
-        assert.equal((await fetch(base + '/api/daily-transactions')).status, 200);
+        for (const [method, name] of [['GET', 'daily-transactions'], ['GET', 'ticket-statistics'], ['GET', 'national-id-ticket-categories'],
+            ['GET', 'civil-registration-ticket-categories'], ['GET', 'national-id-ticket-status-summary'], ['GET', 'civil-registration-ticket-status-summary'],
+            ['GET', 'ticket-logs-range'], ['GET', 'yearly-ticket-aggregate'], ['GET', 'admin-dashboard-summary'],
+            ['POST', 'request-admin-otp'], ['POST', 'verify-admin-otp'], ['POST', 'send-welcome-email']]) {
+            assert.equal((await fetch(`${base}/api/${name}`, { method })).status, 404, `${name} is gone`);
+        }
         await stop();
         if (databaseEnv.PSA_DB_DRIVER === 'json') {
             // Installs from before the super admin role store the built-in account as a plain admin.
@@ -526,20 +517,15 @@ async function runOfflineScenario(databaseEnv) {
         assert.equal((await fetch(base + '/api/announcements')).status, 500);
         const next = await event('ticket_assigned', () => socket.emit('issue_ticket', { dept: 'national' }));
         assert.notEqual(next.label, first.label);
-        const restartedSummary = await (await fetch(base + '/api/admin-dashboard-summary')).json();
-        assert.equal(restartedSummary.nationalToday, 2);
-        assert.equal(restartedSummary.servedToday, 1);
-        assert.equal(restartedSummary.allTimeTransactions, 2);
-        assert.equal(restartedSummary.monthlyNational[currentPhMonth], 2);
+        const currentLogs = async () => (await (await fetch(base + '/api/system-logs/ticket_logs', { headers: { Cookie: restartedAdminCookie } })).json()).logs;
+        assert.deepEqual((await currentLogs()).filter(log => log.action === 'ISSUED').map(log => log.label).reverse(), [first.label, next.label], 'records survive a restart');
+        const typeOf = async label => (await currentLogs()).find(log => log.label === label).customerType;
         const lcroTicket = await event('ticket_assigned', () => socket.emit('issue_ticket', { dept: 'civil', isLcro: true }));
         assert.match(lcroTicket.label, /^LCRO-Client-/);
-        const lcroCategories = await (await fetch(base + '/api/civil-registration-ticket-categories?liveOnly=true')).json();
-        assert.deepEqual({ regular: lcroCategories.regular, priority: lcroCategories.priority, lcro: lcroCategories.lcro },
-            { regular: 0, priority: 0, lcro: 1 });
+        assert.equal(await typeOf(lcroTicket.label), 'LCRO');
         const followUpTicket = await event('ticket_assigned', () => socket.emit('issue_ticket', { dept: 'national', isUpdating: true }));
         assert.match(followUpTicket.label, /^NID-F-/);
-        const followUpCategories = await (await fetch(base + '/api/national-id-ticket-categories?liveOnly=true')).json();
-        assert.equal(followUpCategories.updating, 1);
+        assert.equal(await typeOf(followUpTicket.label), 'Follow Up');
         const requeued = [];
         for (let count = 0; count < 2; count++) {
             const { label } = await event('ticket_assigned', () => socket.emit('issue_ticket', { dept: 'civil' }));
@@ -554,7 +540,7 @@ async function runOfflineScenario(databaseEnv) {
         }, state => inQueue(state, missing)?.requeueTime && !inQueue(state, returned)?.requeueTime);
         state = await event('queue_update', () => {}, state => !inQueue(state, missing));
         assert.ok(inQueue(state, returned), 'an acknowledged ticket stays after the requeue limit');
-        assert.equal((await (await fetch(base + '/api/civil-registration-ticket-status-summary')).json()).requeued, 1, 'pressing twice counts once');
+        assert.equal((await currentLogs()).filter(log => log.action === 'REQUEUED').length, 1, 'pressing twice counts once');
         assert.doesNotMatch(output, /blocked external|blocked DNS|DB Failed/);
         await checkOnlineStatus();
         assert.doesNotMatch(output, /blocked external|blocked DNS|DB Failed/);
