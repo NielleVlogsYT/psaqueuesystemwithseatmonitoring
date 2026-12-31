@@ -15,12 +15,11 @@ function countAhead(queue, ticket) {
 // Tickets issued before this feature have no code: they are left out, but still count as people ahead.
 function buildSnapshot(queueStore, seats, getWindowName) {
     const tickets = {};
-    for (const windows of Object.values(queueStore.currentServing)) {
+    for (const [dept, windows] of Object.entries(queueStore.currentServing)) {
         for (const [windowKey, ticket] of Object.entries(windows)) {
-            if (ticket?.code) tickets[ticket.code] = { label: ticket.label, state: 'serving', window: getWindowName(windowKey) };
+            if (ticket?.code) tickets[ticket.code] = { label: ticket.label, state: 'serving', window: getWindowName(dept, windowKey) };
         }
     }
-    // Second, because a ticket being requeued is briefly in both places.
     for (const queue of Object.values(queueStore.waiting)) {
         for (const ticket of queue) {
             if (!ticket.code) continue;

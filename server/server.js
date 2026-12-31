@@ -9,9 +9,10 @@ const { MongoClient, ObjectId } = require('mongodb');
 const QRCode = require('qrcode');
 const { createLocalDatabase } = require('./local-database');
 const { createMysqlDatabase } = require('./mysql-database');
-const { sameKey } = require('./online-status/server');
+const { createBackup, lastBackupTime, listDays } = require('./backup');
+const { sameKey } = require('../online-status/server');
 const { getSeats, countAhead, buildSnapshot, checkStatusUrl, createSender } = require('./ticket-status');
-const { aheadText, seatText } = require('./online-status/messages');
+const { kioskAheadText, kioskSeatText } = require('../online-status/messages');
 
 const app = express();
 const server = http.createServer(app);
@@ -23,7 +24,7 @@ const windowLocks = {};
 const PORT = process.env.PORT ? Number(process.env.PORT) : 3000; 
 const LOCAL_MODE = true; // This distribution runs entirely on the local PC/LAN.
 const SYSTEM_NAME = process.env.SYSTEM_NAME || process.env.PSA_SYSTEM_NAME || (LOCAL_MODE ? 'PSA Queuing' : 'PSA Queue Management System V2');
-const LOCAL_DB_PATH = process.env.LOCAL_DB_PATH || path.join(__dirname, 'data', 'psa-queuing-local.json');
+const LOCAL_DB_PATH = process.env.LOCAL_DB_PATH || path.join(__dirname, '..', 'data', 'psa-queuing-local.json');
 const DB_DRIVER = (process.env.PSA_DB_DRIVER || 'mysql').toLowerCase(); // 'mysql' or 'json'
 const MYSQL_CONFIG = {
     host: process.env.MYSQL_HOST || '127.0.0.1',
@@ -33,7 +34,8 @@ const MYSQL_CONFIG = {
     database: process.env.MYSQL_DATABASE || 'psa_queuing'
 };
 const LOCAL_ADMIN_EMAIL = process.env.LOCAL_ADMIN_EMAIL || 'admin@psa.local';
-const LOCAL_ADMIN_PASSWORD = process.env.LOCAL_ADMIN_PASSWORD || 'Admin@12345';
+const PUBLIC_PASSWORD = 'Admin@12345'; // printed in the setup guide, so it only lets its owner choose a new one
+const LOCAL_ADMIN_PASSWORD = process.env.LOCAL_ADMIN_PASSWORD || PUBLIC_PASSWORD;
 const SEAT_KEY = process.env.SEAT_KEY || '';
 const STATUS_PAGE_KEY = process.env.STATUS_PAGE_KEY || '';
 const STATUS_PAGE_URL = checkStatusUrl(process.env.STATUS_PAGE_URL, STATUS_PAGE_KEY); // '' keeps online sending off
@@ -47,10 +49,13 @@ const LOCAL_SESSION_COOKIE = 'psa_local_session';
 const LOCAL_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 const PH_SG_UTC_OFFSET_MS = 8 * 60 * 60 * 1000;
 const PH_SG_TIME_ZONE = 'Asia/Manila';
-const KIOSK_MEDIA_MANIFEST = process.env.KIOSK_MEDIA_MANIFEST || path.join(__dirname, 'data', 'kiosk-media.json');
-const KIOSK_MEDIA_DIRECTORY = process.env.KIOSK_MEDIA_DIRECTORY || path.join(__dirname, 'public', 'uploads', 'kiosk-media');
+const KIOSK_MEDIA_MANIFEST = process.env.KIOSK_MEDIA_MANIFEST || path.join(__dirname, '..', 'data', 'kiosk-media.json');
+const KIOSK_MEDIA_DIRECTORY = process.env.KIOSK_MEDIA_DIRECTORY || path.join(__dirname, '..', 'public', 'uploads', 'kiosk-media');
 const KIOSK_MEDIA_LIMIT = 50;
-const ANNOUNCEMENTS_FILE = process.env.ANNOUNCEMENTS_FILE || path.join(__dirname, 'data', 'announcements.json');
+const ANNOUNCEMENTS_FILE = process.env.ANNOUNCEMENTS_FILE || path.join(__dirname, '..', 'data', 'announcements.json');
+// Kept beside the records unless BACKUP_DIR names a folder on another drive.
+const BACKUP_FOLDER = process.env.BACKUP_DIR || path.join(path.dirname(LOCAL_DB_PATH), 'backups');
+const BACKUP_CHECK_MS = 60 * 60 * 1000;
 const ANNOUNCEMENT_LINE_LIMIT = 20;
 const ANNOUNCEMENT_LENGTH_LIMIT = 200;
 const DEFAULT_ANNOUNCEMENTS = [
@@ -239,9 +244,9 @@ async function findAccount(email) {
         || null;
 }
 
-function endLocalSessions(email) {
+function endLocalSessions(email, keptToken) {
     for (const [token, session] of localSessions) {
-        if (session.email === email) localSessions.delete(token);
+        if (session.email === email && token !== keptToken) localSessions.delete(token);
     }
 }
 
@@ -269,14 +274,40 @@ function refuseOwnAccount(req, res, next) {
     res.status(400).json({ success: false, error: 'You cannot change your own access or delete your own account.' });
 }
 
+const ACCOUNT_ROLES = ['controller', 'admin', 'superadmin'];
+const EMAIL_PATTERN = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
+
 function validateStrongPassword(password) {
     const value = String(password || '');
+    if (value === PUBLIC_PASSWORD) return 'This password is printed in the setup guide. Choose a different one.';
     if (value.length < 8) return 'Password must be at least 8 characters long.';
     if (!/[A-Z]/.test(value)) return 'Password must contain at least one uppercase letter.';
     if (!/[a-z]/.test(value)) return 'Password must contain at least one lowercase letter.';
     if (!/[0-9]/.test(value)) return 'Password must contain at least one number.';
     if (!/[!@#$%^&*(),.?":{}|<>]/.test(value)) return 'Password must contain at least one special character.';
     return null;
+}
+
+// Counted per account and device, so a stranger's guesses do not lock out staff on their own PCs.
+const LOGIN_TRIES = 5;
+const LOGIN_WAIT_MS = 5 * 60 * 1000;
+const failedLogins = new Map();
+
+async function checkPassword(req, email, password) {
+    const account = await findAccount(email);
+    const now = Date.now();
+    for (const [key, failure] of failedLogins) {
+        if (now - failure.at >= LOGIN_WAIT_MS) failedLogins.delete(key);
+    }
+    const key = `${req.ip}|${String(email).trim().toLowerCase().slice(0, 254)}`;
+    const count = failedLogins.get(key)?.count || 0;
+    if (count >= LOGIN_TRIES) return { status: 429, error: 'Too many wrong passwords. Try again in 5 minutes.' };
+    if (!account || account.role === 'banned' || !verifyPassword(password, account.passwordHash)) {
+        failedLogins.set(key, { count: count + 1, at: now });
+        return { status: 401 };
+    }
+    failedLogins.delete(key);
+    return { account };
 }
 
 function sanitizeEmployeeAccount(account) {
@@ -288,12 +319,11 @@ function sanitizeEmployeeAccount(account) {
 async function ensureLocalAdminAccount() {
     if (!LOCAL_MODE || !db) return;
 
+    // With another super admin present, the built-in account stays as they left it: renamed, deleted or demoted.
+    // Bringing it back would also bring back its default password.
+    const superAdmins = await db.collection('employee_accounts').find({ role: 'superadmin' }).toArray();
+    if (superAdmins.some(account => account.passwordHash)) return;
     const existing = await db.collection('employee_accounts').findOne({ email: LOCAL_ADMIN_EMAIL });
-    if (!existing?.passwordHash) {
-        // The built-in account was renamed or deleted: bringing it back would bring back its default password.
-        const superAdmins = await db.collection('employee_accounts').find({ role: 'superadmin' }).toArray();
-        if (superAdmins.some(account => account.passwordHash)) return;
-    }
     const adminProfile = {
         email: LOCAL_ADMIN_EMAIL,
         role: 'superadmin',
@@ -422,6 +452,35 @@ function scheduleMidnightReset() {
     }, delay);
 }
 
+// One backup at a time: two would write the same files.
+let runningBackup = null;
+let backupError = '';
+function backUpNow() {
+    runningBackup ??= runBackup().finally(() => { runningBackup = null; });
+    return runningBackup;
+}
+
+async function runBackup() {
+    try {
+        if (!process.env.BACKUP_DIR) fs.mkdirSync(BACKUP_FOLDER, { recursive: true });
+        await createBackup({
+            db, day: getTodayString(), folder: BACKUP_FOLDER, mediaDirectory: KIOSK_MEDIA_DIRECTORY,
+            files: { 'kiosk-media.json': KIOSK_MEDIA_MANIFEST, 'announcements.json': ANNOUNCEMENTS_FILE }
+        });
+        backupError = '';
+        console.log(`💾 Backup saved in ${BACKUP_FOLDER}`);
+    } catch (error) {
+        backupError = error.message;
+        console.error('Backup failed:', error.message);
+    }
+}
+
+// Checked at start and every hour, so a PC that is off at midnight or a drive plugged in late still gets its backup.
+async function backUpOncePerDay() {
+    const days = await listDays(BACKUP_FOLDER).catch(() => []);
+    if (!days.includes(getTodayString())) await backUpNow();
+}
+
 // --- 3. PERSISTENCE & LOGGING HELPERS ---
 async function logEvent(collectionName, data) {
     if (!db) return;
@@ -460,7 +519,6 @@ function recordServiceTime(dept, window, ticket) {
     const times = queueStore.serviceTimes[`${dept}:${window}`] ??= [];
     times.push(Date.now() - ticket.calledAt);
     if (times.length > SERVICE_TIMES_KEPT) times.shift();
-    delete ticket.calledAt; // a second press on Completed must not count twice
 }
 
 function getAverageServiceMs(dept, window) {
@@ -554,17 +612,21 @@ async function connectDB() {
 const databaseReady = connectDB();
 
 app.use(express.json());
+app.use((req, res, next) => {
+    req.body ??= {};
+    next();
+});
 
 app.get('/', (req, res) => {
     res.redirect('/login.html');
 });
 
 app.get('/stats_Dashboard.html', async (req, res) => {
-    res.sendFile(path.join(__dirname, 'public', 'stats_Dashboard.html'));
+    res.sendFile(path.join(__dirname, '..', 'public', 'stats_Dashboard.html'));
 });
 
 app.use('/uploads/kiosk-media', express.static(KIOSK_MEDIA_DIRECTORY, { immutable: true, maxAge: '1d' }));
-app.use(express.static(path.join(__dirname, 'public')));
+app.use(express.static(path.join(__dirname, '..', 'public')));
 
 const departmentMap = {
     'national': 'National ID',
@@ -588,10 +650,10 @@ function getWindowName(windowKey) {
 
 // Free seats and the online ticket page. A failure here must never stop ticketing.
 let seatReading = null;
-let shownSeatText = seatText(getSeats(null, 0));
+let shownSeatText = kioskSeatText(getSeats(null, 0));
 
 function updateSeatText() {
-    const text = seatText(getSeats(seatReading, Date.now()));
+    const text = kioskSeatText(getSeats(seatReading, Date.now()));
     if (text === shownSeatText) return;
     shownSeatText = text;
     io.emit('seat_status', { text });
@@ -600,7 +662,8 @@ function updateSeatText() {
 const statusSender = STATUS_PAGE_URL && createSender({
     url: STATUS_PAGE_URL,
     key: STATUS_PAGE_KEY,
-    getSnapshot: () => buildSnapshot(queueStore, getSeats(seatReading, Date.now()), getWindowName)
+    getSnapshot: () => buildSnapshot(queueStore, getSeats(seatReading, Date.now()),
+        (dept, windowKey) => `${getDepartmentName(dept)}, ${getWindowName(windowKey)}`)
 });
 
 // Every 5 seconds: catches seat readings that expired, and sends queue changes online.
@@ -748,6 +811,19 @@ app.put('/api/announcements', requireLocalAdmin, (req, res) => {
     }
 });
 
+async function sendBackupStatus(req, res) {
+    const lastBackup = await lastBackupTime(BACKUP_FOLDER).catch(() => null);
+    res.status(req.method === 'POST' && backupError ? 500 : 200)
+        .json({ success: !backupError, error: backupError, lastBackup, folder: BACKUP_FOLDER, sameComputer: !process.env.BACKUP_DIR });
+}
+
+app.get('/api/backup', requireLocalAdmin, sendBackupStatus);
+
+app.post('/api/backup', requireLocalAdmin, async (req, res) => {
+    await backUpNow();
+    await sendBackupStatus(req, res);
+});
+
 app.post('/api/local-login', async (req, res) => {
     try {
         if (!LOCAL_MODE) return res.status(404).json({ success: false, error: 'Local login is disabled' });
@@ -755,9 +831,10 @@ app.post('/api/local-login', async (req, res) => {
         const password = String(req.body.password || '');
         if (!req.body.email || !password) return res.status(400).json({ success: false, error: 'Email and password are required' });
 
-        const account = await findAccount(req.body.email);
-        if (!account || account.role === 'banned' || !verifyPassword(password, account.passwordHash)) {
-            return res.status(401).json({ success: false, error: 'Invalid email or password' });
+        const { account, status, error } = await checkPassword(req, req.body.email, password);
+        if (!account) return res.status(status).json({ success: false, error: error || 'Invalid email or password' });
+        if (password === PUBLIC_PASSWORD) {
+            return res.status(403).json({ success: false, mustChangePassword: true, error: 'Choose a new password first' });
         }
         const { email } = account;
 
@@ -802,25 +879,24 @@ app.post('/api/local-change-password', async (req, res) => {
     try {
         if (!LOCAL_MODE) return res.status(404).json({ success: false, error: 'Local password changes are disabled' });
 
-        const email = String(req.body.email || '').trim();
         const currentPassword = String(req.body.currentPassword || '');
         const newPassword = String(req.body.newPassword || '');
-        if (!email || !currentPassword || !newPassword) {
+        if (!req.body.email || !currentPassword || !newPassword) {
             return res.status(400).json({ success: false, error: 'Email, current password, and new password are required' });
         }
 
         const passwordError = validateStrongPassword(newPassword);
         if (passwordError) return res.status(400).json({ success: false, error: passwordError });
 
-        const account = await db.collection('employee_accounts').findOne({ email });
-        if (!account || account.role === 'banned' || !verifyPassword(currentPassword, account.passwordHash)) {
-            return res.status(401).json({ success: false, error: 'Current password is incorrect' });
-        }
+        const { account, status, error } = await checkPassword(req, req.body.email, currentPassword);
+        if (!account) return res.status(status).json({ success: false, error: error || 'Current password is incorrect' });
+        const { email } = account;
 
         await db.collection('employee_accounts').updateOne(
             { email },
             { $set: { passwordHash: hashPassword(newPassword), updatedAt: new Date() } }
         );
+        endLocalSessions(email, getLocalSessionToken(req)); // other devices must log in with the new password
 
         await logEvent('auth_logs', {
             email,
@@ -858,6 +934,9 @@ app.param('folder', (req, res, next, folder) => {
     res.status(404).json({ success: false, error: 'Unknown log' });
 });
 
+// Admins may delete ticket logs, but not the record of who logged in.
+const DELETABLE_LOGS = ['ticket_logs', 'master_history'];
+
 app.get('/api/system-logs/roles', requireSuperAdmin, async (req, res) => {
     try {
         if (!db) return res.status(500).json({ success: false, error: "Database offline" });
@@ -874,7 +953,7 @@ app.post('/api/update-user', requireSuperAdmin, async (req, res) => {
         const oldEmail = String(req.body?.oldEmail || '').trim();
         const email = String(req.body?.email || '').trim();
         const password = String(req.body?.password || '');
-        if (!oldEmail || !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        if (!oldEmail || !email || !EMAIL_PATTERN.test(email)) {
             return res.status(400).json({ success: false, error: 'A valid email address is required' });
         }
         if (password) {
@@ -906,25 +985,7 @@ app.post('/api/update-user', requireSuperAdmin, async (req, res) => {
 app.post('/api/get-role', async (req, res) => {
     try {
         const user = await getLocalAccount(req);
-        if (!user) return res.json({ success: true, role: 'unauthorized' });
-        const email = user.email;
-        
-        const masterAdmins = ['akosideynyel@gmail.com', 'marviccanque@gmail.com', 'paultimothy1477@gmail.com']; 
-        if (LOCAL_MODE) masterAdmins.push(LOCAL_ADMIN_EMAIL);
-        
-        let finalRole = user.role;
-
-        if (masterAdmins.includes(email)) {
-            finalRole = 'superadmin';
-            if (user.role !== 'superadmin') {
-                await db.collection('employee_accounts').updateOne(
-                    { email: email },
-                    { $set: { role: 'superadmin', updatedAt: new Date() } }
-                );
-            }
-        }
-
-        res.json({ success: true, role: finalRole });
+        res.json({ success: true, role: user ? user.role : 'unauthorized' });
     } catch (error) {
         console.error('Role fetch error:', error);
         res.status(500).json({ success: false, error: 'Failed to retrieve role' });
@@ -963,22 +1024,31 @@ app.get('/api/get-employee', requireLocalLogin, async (req, res) => {
 });
 
 app.post('/api/set-role', requireSuperAdmin, refuseOwnAccount, async (req, res) => {
-    const body = { ...req.body };
+    const refuse = (status, error) => res.status(status).json({ success: false, error });
+    const { role } = req.body;
+    if (!ACCOUNT_ROLES.includes(role)) return refuse(400, 'Unknown role');
+
     // Only the create form sends a password; without one, a mistyped email must not make a new account.
-    const account = await findAccount(body.email);
-    if (!account && !body.localPassword) return res.status(404).json({ success: false, error: 'No account has this email' });
-    body.email = account ? account.email : String(body.email || '').trim();
-    if (LOCAL_MODE && body.localPassword) {
-        body.passwordHash = hashPassword(body.localPassword);
-        delete body.localPassword;
+    const password = String(req.body.localPassword || '');
+    const account = await findAccount(req.body.email);
+    if (!account && !password) return refuse(404, 'No account has this email');
+    const email = account ? account.email : String(req.body.email || '').trim();
+    if (!account && !EMAIL_PATTERN.test(email)) return refuse(400, 'A valid email address is required');
+
+    const updates = { email, role, updatedAt: new Date() };
+    for (const field of ['firstName', 'lastName', 'middleInitial', 'employeeId']) {
+        if (typeof req.body[field] === 'string') updates[field] = req.body[field].trim();
+    }
+    if (password) {
+        // The printed password is allowed here: its owner must choose another at the first login.
+        const passwordError = password !== PUBLIC_PASSWORD && validateStrongPassword(password);
+        if (passwordError) return refuse(400, passwordError);
+        updates.passwordHash = hashPassword(password);
     }
 
     await db.collection('employee_accounts').updateOne(
-        { email: body.email }, 
-        { 
-            $set: { ...body, updatedAt: new Date() },
-            $setOnInsert: { createdAt: new Date() }
-        }, 
+        { email },
+        { $set: updates, $setOnInsert: { createdAt: new Date() } },
         { upsert: true }
     );
     res.json({ success: true });
@@ -1061,6 +1131,8 @@ app.get('/api/system-logs/:folder', async (req, res) => {
 });
 
 app.delete('/api/system-logs/:folder/:id', async (req, res) => {
+    if (!DELETABLE_LOGS.includes(req.params.folder)) return res.status(400).json({ success: false, error: 'Only ticket logs can be deleted' });
+    if (!ObjectId.isValid(req.params.id)) return res.status(400).json({ success: false, error: 'Invalid log ID' });
     try {
         await db.collection(req.params.folder).deleteOne({ _id: new ObjectId(req.params.id) });
         io.emit('ticket_logs_updated');
@@ -1076,7 +1148,8 @@ app.post('/api/system-logs/delete_range', async (req, res) => {
         const endDate = new Date(end);
         if (isNaN(startDate.getTime()) || isNaN(endDate.getTime()) || startDate >= endDate) return res.status(400).json({ success: false, error: 'invalid date range' });
 
-        const targets = Array.isArray(collections) && collections.length > 0 ? collections : ['ticket_logs', 'master_history'];
+        const targets = Array.isArray(collections) && collections.length > 0 ? collections : DELETABLE_LOGS;
+        if (!targets.every(name => DELETABLE_LOGS.includes(name))) return res.status(400).json({ success: false, error: 'Only ticket logs can be deleted' });
         const filter = { iso_timestamp: { $gte: startDate, $lt: endDate } };
 
         const results = {};
@@ -1136,13 +1209,37 @@ function deduplicateLogs(logs) {
     return deduplicated;
 }
 
+// Express would answer with an HTML page that shows file paths.
+app.use((err, req, res, next) => {
+    if (res.headersSent) return next(err);
+    const status = err.status || 500;
+    if (status >= 500) console.error('Request failed:', err);
+    const error = status === 413 ? 'The file is too large' : status < 500 ? 'The request could not be read' : 'Server error';
+    res.status(status).json({ success: false, error });
+});
+
 // --- 6. SOCKET.IO ---
 // The kiosk and public display never log in; every other event needs a staff login.
 const PUBLIC_EVENTS = ['issue_ticket', 'request_queue_update'];
 const ADMIN_EVENTS = ['reset_system', 'reset_queues', 'reset_Dailyqueues'];
 const SUPER_ADMIN_EVENTS = ['kick_user'];
-const WINDOW_EVENTS = ['assign_ticket', 'complete_ticket', 'terminate_ticket', 'requeue_ticket', 'register_controller_window'];
+const WINDOW_EVENTS = ['assign_ticket', 'call_next', 'complete_ticket', 'terminate_ticket', 'requeue_ticket', 'register_controller_window'];
 const QUEUE_EVENTS = [...WINDOW_EVENTS, 'manual_requeue_waiting_ticket', 'acknowledge_requeue_ticket', 'manual_terminate_waiting_ticket'];
+
+// The kiosk has no login, so any device could fill the queue. A person at a kiosk stays well below this.
+const TICKETS_PER_MINUTE = 30;
+const ticketTimes = new Map(); // device address -> times of its tickets in the last minute
+
+function mayTakeTicket(address) {
+    const since = Date.now() - 60 * 1000;
+    for (const [device, times] of ticketTimes) {
+        if (times.at(-1) <= since) ticketTimes.delete(device);
+    }
+    const times = (ticketTimes.get(address) || []).filter(time => time > since);
+    if (times.length >= TICKETS_PER_MINUTE) return false;
+    ticketTimes.set(address, [...times, Date.now()]);
+    return true;
+}
 
 // An unknown department or window would stop the server or lose the ticket.
 function isValidQueueMessage(event, data) {
@@ -1176,6 +1273,8 @@ io.on('connection', (socket) => {
             return socket.emit('ticket_error', { error: 'Server error checking login' });
         }
         if (!isValidQueueMessage(event, data)) return socket.emit('ticket_error', { error: 'Unknown department or window' });
+        const holder = event !== 'register_controller_window' && WINDOW_EVENTS.includes(event) && windowLocks[`${data.dept}_${data.window}`];
+        if (holder && holder.email !== socket.data.email) return socket.emit('ticket_error', { error: 'This window is controlled by another staff.' });
         next();
     });
 
@@ -1284,6 +1383,11 @@ io.on('connection', (socket) => {
                 return;
             }
 
+            if (!mayTakeTicket(socket.handshake.address)) {
+                socket.emit('ticket_error', { error: 'Too many tickets from this device. Try again in a minute.' });
+                return;
+            }
+
             await ensureDailyTicketReset();
 
             const prefixes = { national: 'NID', civil: 'CR' };
@@ -1313,7 +1417,7 @@ io.on('connection', (socket) => {
 
             queueStore.waiting[dept].push(ticket);
             ticketSequences[dept][sequenceKey] = nextSequenceNumber + 1;
-            const ahead = aheadText(countAhead(queueStore.waiting[dept], ticket));
+            const ahead = kioskAheadText(countAhead(queueStore.waiting[dept], ticket));
 
             await Promise.all([
                 logEvent('ticket_logs', { ...ticket, action: 'ISSUED' }),
@@ -1329,9 +1433,18 @@ io.on('connection', (socket) => {
         }
     });
 
-    socket.on('assign_ticket', async (data) => {
-        const { dept, window, ticketId } = data;
-        const index = queueStore.waiting[dept].findIndex(t => t.id === ticketId);
+    socket.on('assign_ticket', ({ dept, window, ticketId }) =>
+        callTicket(dept, window, queueStore.waiting[dept].findIndex(t => t.id === ticketId)));
+
+    // Priority first, then in order of arrival. A ticket with a requeue time belongs to someone who is away.
+    socket.on('call_next', ({ dept, window }) => {
+        const waiting = queueStore.waiting[dept];
+        const priority = waiting.findIndex(t => t.isPriority && !t.requeueTime);
+        return callTicket(dept, window, priority !== -1 ? priority : waiting.findIndex(t => !t.requeueTime));
+    });
+
+    // The ticket leaves the queue before anything is awaited, so two windows cannot take the same one.
+    async function callTicket(dept, window, index) {
         if (index !== -1 && !queueStore.currentServing[dept][window]) {
             const ticket = queueStore.waiting[dept].splice(index, 1)[0];
             cancelRequeueTimer(ticket.label);
@@ -1342,24 +1455,24 @@ io.on('connection', (socket) => {
             ticket.averageServiceMs = getAverageServiceMs(dept, window);
             queueStore.currentServing[dept][window] = ticket;
             
-            await logEvent('ticket_logs', { ...ticket, action: 'ASSIGNED', window });
+            await logEvent('ticket_logs', { ...ticket, action: 'ASSIGNED', window, staff: socket.data.email });
             await saveCurrentState();
             await io.emit('ticket_logs_updated');
             syncState();
         }
-    });
+    }
 
     socket.on('complete_ticket', async (data) => {
         const { dept, window } = data;
         const ticket = queueStore.currentServing[dept][window];
         if (ticket) {
+            queueStore.currentServing[dept][window] = null; // before anything is awaited, so a second press finds nothing
             cancelRequeueTimer(ticket.label);
             recordServiceTime(dept, window, ticket);
 
             io.emit('stop_voice', { ticketLabel: ticket.label });
 
-            await logEvent('ticket_logs', { label: ticket.label, department: ticket.department, window, action: 'COMPLETED' });
-            queueStore.currentServing[dept][window] = null;
+            await logEvent('ticket_logs', { label: ticket.label, department: ticket.department, window, action: 'COMPLETED', staff: socket.data.email });
             await saveCurrentState();
             syncState();
         }
@@ -1369,12 +1482,12 @@ io.on('connection', (socket) => {
         const { dept, window } = data;
         const ticket = queueStore.currentServing[dept][window];
         if (ticket) {
+            queueStore.currentServing[dept][window] = null; // before anything is awaited, so a second press finds nothing
             cancelRequeueTimer(ticket.label);
 
             io.emit('stop_voice', { ticketLabel: ticket.label });
 
-            await logEvent('ticket_logs', { label: ticket.label, department: ticket.department, window, action: 'TERMINATED' });
-            queueStore.currentServing[dept][window] = null;
+            await logEvent('ticket_logs', { label: ticket.label, department: ticket.department, window, action: 'TERMINATED', staff: socket.data.email });
             await saveCurrentState();
             syncState();
         }
@@ -1389,6 +1502,7 @@ io.on('connection', (socket) => {
                 return;
             }
 
+            queueStore.currentServing[dept][window] = null;
             ticket.status = 'WAITING';
             delete ticket.window;
             ticket.requeueTime = Date.now();
@@ -1397,8 +1511,7 @@ io.on('connection', (socket) => {
 
             io.emit('stop_voice', { ticketLabel: ticket.label });
             
-            await logEvent('ticket_logs', { label: ticket.label, department: ticket.department, window, action: 'PENDING_REQUEUE' });
-            queueStore.currentServing[dept][window] = null;
+            await logEvent('ticket_logs', { label: ticket.label, department: ticket.department, window, action: 'PENDING_REQUEUE', staff: socket.data.email });
             await saveCurrentState();
             syncState();
 
@@ -1437,7 +1550,7 @@ io.on('connection', (socket) => {
             requeueTicket.requeueCount = (requeueTicket.requeueCount || 0) + 1;
             queue.push(requeueTicket);
             
-            await logEvent('ticket_logs', { label: requeueTicket.label, department: dept, action: 'MANUALLY_REQUEUED', reason: 'Staff requeue' });
+            await logEvent('ticket_logs', { label: requeueTicket.label, department: dept, action: 'MANUALLY_REQUEUED', reason: 'Staff requeue', staff: socket.data.email });
             await saveCurrentState();
             syncState();
             
@@ -1467,7 +1580,7 @@ io.on('connection', (socket) => {
             // The customer is back, so the ticket waits normally again.
             cancelRequeueTimer(ticket.label);
             delete ticket.requeueTime;
-            await logEvent('ticket_logs', { label: ticket.label, department: dept, action: 'REQUEUED', reason: 'Requeue acknowledged by staff' });
+            await logEvent('ticket_logs', { label: ticket.label, department: dept, action: 'REQUEUED', reason: 'Requeue acknowledged by staff', staff: socket.data.email });
             await saveCurrentState();
             syncState();
         }
@@ -1482,7 +1595,7 @@ io.on('connection', (socket) => {
         if (index !== -1) {
             const ticket = queue.splice(index, 1)[0];
             cancelRequeueTimer(ticket.label);
-            await logEvent('ticket_logs', { label: ticket.label, department: dept, action: 'TERMINATED', reason: 'Manual termination by staff' });
+            await logEvent('ticket_logs', { label: ticket.label, department: dept, action: 'TERMINATED', reason: 'Manual termination by staff', staff: socket.data.email });
             await saveCurrentState();
             syncState();
         }
@@ -1529,6 +1642,8 @@ console.log("🚀 BOOTING UP: V2 WITH PROFILE API");
 console.log("=======================================================\n");
 
 databaseReady.then(() => server.listen(PORT, HOST, () => {
+    backUpOncePerDay();
+    setInterval(backUpOncePerDay, BACKUP_CHECK_MS);
     console.log(`Listening locally on port ${server.address().port}`);
     const networkInterfaces = os.networkInterfaces();
     const localIp = Object.values(networkInterfaces)

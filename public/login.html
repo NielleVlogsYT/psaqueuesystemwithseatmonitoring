@@ -219,16 +219,16 @@
 
             <div id="forgotStep3" class="modal-step">
                 <h3>Create New Password</h3>
-                <p>Enter your new password.</p>
+                <p>You are using the first password from the setup guide. Choose your own to continue.</p>
                 <div style="position: relative; margin-bottom: 15px;">
-                    <input type="password" id="newPassword" class="modal-input" placeholder="New Password" style="padding-right: 40px; margin-bottom: 0;">
+                    <input type="password" id="newPassword" class="modal-input" placeholder="New Password" aria-label="New password" autocomplete="new-password" style="padding-right: 40px; margin-bottom: 0;">
                     <i class="fas fa-eye toggle-password" data-target="newPassword" style="position: absolute; right: 15px; top: 50%; transform: translateY(-50%); cursor: pointer; color: rgba(255,255,255,0.6);"></i>
                 </div>
                 <div style="position: relative; margin-bottom: 15px;">
-                    <input type="password" id="confirmPassword" class="modal-input" placeholder="Confirm Password" style="padding-right: 40px; margin-bottom: 0;">
+                    <input type="password" id="confirmPassword" class="modal-input" placeholder="Confirm Password" aria-label="Confirm password" autocomplete="new-password" style="padding-right: 40px; margin-bottom: 0;">
                     <i class="fas fa-eye toggle-password" data-target="confirmPassword" style="position: absolute; right: 15px; top: 50%; transform: translateY(-50%); cursor: pointer; color: rgba(255,255,255,0.6);"></i>
                 </div>
-                <div id="forgotStep3Status" class="modal-status"></div>
+                <div id="forgotStep3Status" class="modal-status" role="alert"></div>
                 <div class="modal-buttons">
                     <button id="btnUpdatePassword" class="modal-btn primary">Update Password</button>
                     <button id="btnCancelStep3" class="modal-btn secondary">Cancel</button>
@@ -340,6 +340,14 @@
                     body: JSON.stringify({ email, password: pass })
                 });
                 const result = await response.json();
+                if (result.mustChangePassword) {
+                    btnLogin.disabled = false;
+                    openForgotModal();
+                    document.getElementById('forgotStep1').classList.remove('active');
+                    document.getElementById('forgotStep3').classList.add('active');
+                    document.getElementById('newPassword').focus();
+                    return;
+                }
                 if (!response.ok || !result.success) throw new Error(result.error || 'Invalid email or password.');
 
                 const user = result.user;
@@ -360,7 +368,7 @@
                 }, 1200);
 
             } catch (error) {
-                status.innerText = "Invalid email or password.";
+                status.innerText = error.message;
                 btnLogin.disabled = false;
             }
         }
@@ -437,6 +445,36 @@
             status.classList.remove('success');
             status.innerText = "Local mode passwords are managed by the PSA Queuing administrator.";
         });
+
+        // Only reached from a login with the first password, so both login fields are filled in.
+        const btnUpdatePassword = document.getElementById('btnUpdatePassword');
+        btnUpdatePassword.addEventListener('click', async () => {
+            const newPassword = document.getElementById('newPassword').value;
+            const status = document.getElementById('forgotStep3Status');
+            if (newPassword !== document.getElementById('confirmPassword').value) return status.innerText = 'The two passwords do not match.';
+            const passwordError = validatePassword(newPassword);
+            if (passwordError) return status.innerText = passwordError;
+
+            btnUpdatePassword.disabled = true;
+            status.innerText = '';
+            try {
+                const response = await fetch('/api/local-change-password', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email: loginEmail.value.trim(), currentPassword: document.getElementById('loginPass').value, newPassword })
+                });
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.error || 'Could not change the password.');
+                document.getElementById('loginPass').value = newPassword;
+                closeForgotModal();
+                attemptLogin();
+            } catch (error) {
+                status.innerText = error.message;
+            } finally {
+                btnUpdatePassword.disabled = false;
+            }
+        });
+        document.getElementById('confirmPassword').addEventListener('keydown', (e) => { if (e.key === 'Enter') btnUpdatePassword.click(); });
 
         document.getElementById('btnCloseConfirmation').addEventListener('click', closeForgotModal);
         document.getElementById('btnCancelStep1').addEventListener('click', closeForgotModal);

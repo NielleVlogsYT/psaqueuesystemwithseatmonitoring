@@ -1,8 +1,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const crypto = require('node:crypto');
 const os = require('node:os');
 const path = require('node:path');
+const vm = require('node:vm');
 const { spawnSync } = require('node:child_process');
 const Stats = require('../public/js/stats-data.js');
 const { buildWorkbook } = require('../public/js/stats-export.js');
@@ -46,6 +48,18 @@ test('results, customer types and requeues are read from the log', () => {
         [['Follow Up', 'Completed'], ['Priority', 'No-show'], ['LCRO', 'Terminated'], ['Regular', 'Unfinished']]);
     const followUp = tickets[0];
     assert.deepEqual([followUp.waitMinutes, followUp.serviceMinutes, followUp.window, followUp.requeued], [5, 3, 'window2', true]);
+});
+
+test('System Logs shows the customer type on every row of a ticket', () => {
+    const page = fs.readFileSync(path.join(__dirname, '../public/js/admin-dashboard.js'), 'utf8');
+    const start = page.indexOf('const formatLogLine =');
+    const context = { Stats };
+    vm.runInNewContext(`${page.slice(start, page.indexOf('const getFilteredLogs', start))}\nglobalThis.formatLogLine = formatLogLine;`, context);
+    const typeOf = (label, extra) => context.formatLogLine(log('COMPLETED', label, at(DAY, '09:00:00'), extra)).customerType;
+    assert.deepEqual(['NID-R-001', 'NID-P-001', 'NID-F-001', 'LCRO-Client-001'].map(label => typeOf(label)), ['Regular', 'Priority', 'Follow Up', 'LCRO']);
+    assert.equal(typeOf('NID-R-001', { customerType: 'Regular', isPriority: false }), 'Regular');
+    const html = fs.readFileSync(path.join(__dirname, '../public/admin_dashboard.html'), 'utf8');
+    assert.match(html, /src="\/js\/stats-data\.js"/, 'the admin page loads the shared rule');
 });
 
 test('old records whose call time equals the issue time count as not recorded', () => {
@@ -129,13 +143,14 @@ test('an empty period still gives a file that opens', async () => {
 });
 
 test('the restore tool reads the Activity Log of an exported file', async () => {
-    const { file } = await exportSample([
-        ...visit('NID-R-001', DAY, ['09:00:00', '09:10:00', '09:15:00']),
+    const { file, saved } = await exportSample([
+        ...visit('NID-R-001', DAY, ['09:00:00', '09:10:00', '09:15:00']).map(entry => entry.action === 'ISSUED' ? entry : { ...entry, staff: 'staff@test.local' }),
         ...visit('LCRO-Client-001', '2026-12-29', ['09:00:00', '09:20:00', '09:25:00'], 'priorityWindow')
     ]);
     const database = path.join(path.dirname(file), 'restored.json');
-    const run = spawnSync(process.execPath, [path.join(__dirname, 'import-dashboard-xls.cjs'), file],
+    const restore = from => spawnSync(process.execPath, [path.join(__dirname, '../tools/import-dashboard-xls.cjs'), from],
         { env: { ...process.env, PSA_DB_DRIVER: 'json', LOCAL_DB_PATH: database }, encoding: 'utf8' });
+    const run = restore(file);
     assert.equal(run.status, 0, run.stderr);
     const store = JSON.parse(fs.readFileSync(database, 'utf8'));
     const restored = Stats.buildTickets([...(store.master_history || []), ...(store.ticket_logs || [])]);
@@ -144,4 +159,16 @@ test('the restore tool reads the Activity Log of an exported file', async () => 
         ['LCRO-Client-001', 'civil', 'LCRO', 'priorityWindow', 20, 'Completed']
     ]);
     assert.equal(store.master_history.find(entry => entry.action === 'ISSUED').status, 'WAITING');
+    assert.deepEqual(store.master_history.map(entry => entry.staff),
+        [undefined, 'staff@test.local', 'staff@test.local', undefined, undefined, undefined]);
+
+    // Files made before the Staff column still restore, with the record ids they always had.
+    saved.getWorksheet('Activity Log').spliceColumns(7, 1);
+    const oldFile = path.join(path.dirname(file), 'old.xlsx');
+    fs.writeFileSync(oldFile, Buffer.from(await saved.xlsx.writeBuffer()));
+    const oldRun = restore(oldFile);
+    assert.equal(oldRun.status, 0, oldRun.stderr);
+    const [first] = JSON.parse(fs.readFileSync(database, 'utf8')).master_history.filter(entry => entry.importSource === 'old.xlsx');
+    const oldRow = [new Date('2026-12-28T09:00:00Z'), 'national', 'NID-R-001', 'Regular', 'ISSUED', ''];
+    assert.equal(first._id, crypto.createHash('sha1').update(`old.xlsx|0|${oldRow.join('|')}`).digest('hex').slice(0, 24));
 });

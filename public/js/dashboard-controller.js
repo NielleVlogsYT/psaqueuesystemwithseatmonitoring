@@ -1,4 +1,4 @@
-import { initControllerSession } from '/controller-auth.js';
+import { initControllerSession } from '/js/controller-auth.js';
 
 document.addEventListener("DOMContentLoaded", () => {
     // 1. Read configurations from the HTML View
@@ -48,6 +48,9 @@ document.addEventListener("DOMContentLoaded", () => {
         showConfirmModal('terminate', () => socket.emit('terminate_ticket', { dept: DEPT, window: WINDOW }));
     });
 
+    const callNextButton = document.getElementById('btn-call-next');
+    callNextButton.addEventListener('click', () => socket.emit('call_next', { dept: DEPT, window: WINDOW }));
+
     const repeatBtn = document.getElementById('btn-repeat-voice');
     if (repeatBtn) {
         repeatBtn.addEventListener('click', () => {
@@ -84,25 +87,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
     document.getElementById('btn-exit').addEventListener('click', (e) => {
         e.preventDefault();
-        showConfirmModal('exit', async () => {
-            // Get current user info and log the exit/logout action
-            try {
-                const userInfoEl = document.getElementById('controllerUserInfo');
-                const userEmail = userInfoEl ? userInfoEl.innerText.replace('User: ', '').trim() : 'Unknown';
-                
-                if (userEmail && userEmail !== 'Loading user...') {
-                    await fetch('/api/log-user-logout', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                            email: userEmail,
-                            userId: userEmail
-                        })
-                    });
-                }
-            } catch (logErr) {
-                console.error('Error logging controller exit:', logErr);
-            }
+        // Staff stay signed in here, so this is not logged as a logout.
+        showConfirmModal('exit', () => {
             window.location.href = '/queue-control.html';
         });
     });
@@ -128,7 +114,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
         const terminateId = button.getAttribute('data-terminate-id');
         if (terminateId) {
-            socket.emit('manual_terminate_waiting_ticket', { dept: DEPT, ticketId: terminateId });
+            const label = allTickets.find(ticket => ticket.id === terminateId)?.label || 'this ticket';
+            showConfirmModal('remove', () => socket.emit('manual_terminate_waiting_ticket', { dept: DEPT, ticketId: terminateId }), label);
             return;
         }
     }));
@@ -140,6 +127,7 @@ document.addEventListener("DOMContentLoaded", () => {
         updateTicketDisplay(currentServingTicket);
         updateRequeueButtonState();
         renderWaitList(state?.waitingQueue?.[DEPT] || []);
+        callNextButton.disabled = Boolean(currentServingTicket) || !allTickets.some(ticket => !ticket.requeueTime);
     }
 
     function updateTicketDisplay(ticket) {
@@ -250,8 +238,8 @@ document.addEventListener("DOMContentLoaded", () => {
                 actionButtons.push(assignButton);
             }
             if (ticket.requeueTime) {
-                actionButtons.push(`<button class="assign-btn btn-requeue-check" data-requeue-id="${ticket.id}">✓</button>`);
-                actionButtons.push(`<button class="assign-btn btn-requeue-cancel" data-terminate-id="${ticket.id}">✕</button>`);
+                actionButtons.push(`<button class="assign-btn btn-requeue-check" data-requeue-id="${ticket.id}" aria-label="${ticket.label} is back" title="Customer is back">✓</button>`);
+                actionButtons.push(`<button class="assign-btn btn-requeue-cancel" data-terminate-id="${ticket.id}" aria-label="Remove ${ticket.label}" title="Remove from the queue">✕</button>`);
             }
 
             return `
@@ -265,7 +253,8 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     // 6. Modal Logic
-    function showConfirmModal(type, onConfirm) {
+    // subject replaces "this ticket" in the question
+    function showConfirmModal(type, onConfirm, subject = 'this ticket') {
         let overlay = document.getElementById('custom-modal');
         if (!overlay) {
             overlay = document.createElement('div');
@@ -294,12 +283,13 @@ document.addEventListener("DOMContentLoaded", () => {
             exit: { title: 'Exit Menu', text: 'Are you sure you want to leave?', icon: 'fas fa-sign-out-alt', color: 'var(--psa-red)' },
             complete: { title: 'Complete Ticket', text: 'Mark currently serving ticket as Completed?', icon: 'fas fa-check-circle', color: 'var(--psa-green)' },
             terminate: { title: 'Terminate Ticket', text: 'Mark this ticket as Terminated?', icon: 'fas fa-times-circle', color: 'var(--psa-red)' },
+            remove: { title: 'Remove Ticket', text: 'Remove this ticket from the queue? The customer will need a new number.', icon: 'fas fa-times-circle', color: 'var(--psa-red)' },
             requeue: { title: 'Requeue Ticket', text: 'Move the current ticket back to the waiting queue?', icon: 'fas fa-redo-alt', color: 'var(--psa-warning, #f59e0b)' }
         };
 
         const cfg = configs[type];
         titleObj.innerText = cfg.title;
-        textObj.innerText = cfg.text;
+        textObj.innerText = type === 'remove' ? cfg.text.replace('this ticket', subject) : cfg.text;
         iconObj.className = `${cfg.icon} modal-icon`;
         iconObj.style.color = cfg.color;
         confirmBtn.style.background = cfg.color;

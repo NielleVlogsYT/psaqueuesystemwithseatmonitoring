@@ -139,10 +139,11 @@
                     </div>
                     <div class="card">
                         <h2>Account Access Control</h2>
-                        <p class="card-intro">Permanently ban or promote staff.</p>
+                        <p class="card-intro">Ban staff or change their role. Make Staff also lets a banned person back in.</p>
                         <div class="input-group"><label for="accessEmail">Staff email</label><input type="email" id="accessEmail" placeholder="staff@psa.gov.ph"></div>
                         <div class="button-row">
                             <button id="btnBan" class="btn-action btn-danger">Ban User</button>
+                            <button id="btnMakeStaff" class="btn-action btn-secondary">Make Staff</button>
                             <button id="btnMakeAdmin" class="btn-action btn-secondary">Make Admin</button>
                             <button id="btnMakeSuperAdmin" class="btn-action btn-secondary">Make Super Admin</button>
                         </div>
@@ -207,7 +208,7 @@
                 <div class="container">
                     <div class="page-head">
                         <h1 class="page-title">System Logs</h1>
-                        <p>Every ticket event since the last reset</p>
+                        <p>Every ticket event since the last reset. Pick a date to see an earlier day.</p>
                     </div>
                     <div class="card card-wide">
                         <div class="logs-header">
@@ -234,12 +235,13 @@
                                         <th>Department</th>
                                         <th>Ticket ID</th>
                                         <th>Window</th>
+                                        <th>Staff</th>
                                         <th>Status</th>
                                         <th>Actions</th>
                                     </tr>
                                 </thead>
                                 <tbody id="logsTableBody">
-                                    <tr><td colspan="7" class="table-message">No logs available.</td></tr>
+                                    <tr><td colspan="8" class="table-message">No logs available.</td></tr>
                                 </tbody>
                             </table>
                         </div>
@@ -324,6 +326,17 @@
                                     <button id="btnManageAnnouncements" class="btn-action btn-secondary">Manage</button>
                                 </div>
                             </div>
+                            <h2 class="setting-group">Records</h2>
+                            <div class="setting-item">
+                                <div class="setting-icon"><i class="bx bx-save"></i></div>
+                                <div class="setting-details">
+                                    <h3>Daily Backup</h3>
+                                    <p id="backupStatus" role="status">Checking the last backup...</p>
+                                </div>
+                                <div class="setting-action">
+                                    <button id="btnBackUpNow" class="btn-action btn-secondary">Back Up Now</button>
+                                </div>
+                            </div>
                             <h2 class="setting-group">This computer</h2>
                             <div class="setting-item">
                                 <div class="setting-icon"><i class="bx bx-moon"></i></div>
@@ -334,19 +347,6 @@
                                 <div class="setting-action">
                                     <label class="toggle-switch">
                                         <input type="checkbox" id="darkModeToggle" aria-label="Dark mode">
-                                        <span class="slider"></span>
-                                    </label>
-                                </div>
-                            </div>
-                            <div class="setting-item">
-                                <div class="setting-icon"><i class="bx bx-bell"></i></div>
-                                <div class="setting-details">
-                                    <h3>System Notifications</h3>
-                                    <p>Enable or disable browser alert sounds and popups</p>
-                                </div>
-                                <div class="setting-action">
-                                    <label class="toggle-switch">
-                                        <input type="checkbox" id="notificationsToggle" aria-label="System notifications" checked>
                                         <span class="slider"></span>
                                     </label>
                                 </div>
@@ -366,7 +366,7 @@
                                 <div class="setting-icon"><i class="bx bx-user"></i></div>
                                 <div class="setting-details">
                                     <h3>Account Controls</h3>
-                                    <p>Update your profile, password, and security settings</p>
+                                    <p>Change your password</p>
                                 </div>
                                 <div class="setting-action">
                                     <button id="btnManageAccount" class="btn-action btn-secondary">Manage</button>
@@ -508,29 +508,29 @@
                     <button class="modal-close-btn" id="btnCancelAccountTop" aria-label="Close">&times;</button>
                     <div class="modal-icon"><i class="bx bx-user"></i></div>
                     <h2 class="modal-title">Account Controls</h2>
-                    <p class="modal-text">Update your email or change your password.</p>
+                    <p class="modal-text">Change your password. Only a super admin can change an email, in User Management.</p>
                     
                     <div>
                         <div class="input-group">
                             <label for="accNewEmail">Email Address</label>
-                            <input type="email" id="accNewEmail" placeholder="your.email@psa.gov.ph">
+                            <input type="email" id="accNewEmail" readonly>
                         </div>
                         <div class="input-group password-field">
                             <label for="accCurrentPassword">Current Password <span>*</span></label>
-                            <input type="password" id="accCurrentPassword" placeholder="Required to save changes">
+                            <input type="password" id="accCurrentPassword" placeholder="Your password now" autocomplete="current-password">
                             <button type="button" class="fas fa-eye toggle-password" data-target="accCurrentPassword" aria-label="Show or hide password"></button>
                         </div>
                         <div class="input-group password-field">
-                            <label for="accNewPassword">New Password</label>
-                            <input type="password" id="accNewPassword" placeholder="Leave blank to keep current password">
+                            <label for="accNewPassword">New Password <span>*</span></label>
+                            <input type="password" id="accNewPassword" placeholder="At least 8 characters" autocomplete="new-password">
                             <button type="button" class="fas fa-eye toggle-password" data-target="accNewPassword" aria-label="Show or hide password"></button>
                         </div>
                         <div class="input-group password-field">
-                            <label for="accConfirmNewPassword">Confirm New Password</label>
-                            <input type="password" id="accConfirmNewPassword" placeholder="Confirm new password">
+                            <label for="accConfirmNewPassword">Confirm New Password <span>*</span></label>
+                            <input type="password" id="accConfirmNewPassword" placeholder="Confirm new password" autocomplete="new-password">
                             <button type="button" class="fas fa-eye toggle-password" data-target="accConfirmNewPassword" aria-label="Show or hide password"></button>
                         </div>
-                        <div id="accountUpdateStatus" class="status-msg"></div>
+                        <div id="accountUpdateStatus" class="status-msg" role="status"></div>
                     </div>
 
                     <div class="modal-actions">
@@ -605,6 +605,7 @@
 
     <div id="toast" class="toast" role="status"></div>
 
+    <script src="/js/stats-data.js"></script>
     <script type="module" src="/js/admin-dashboard.js"></script>
 </body>
 </html>

@@ -260,6 +260,18 @@ body.controller-mode {
     background: #a8323e;
 }
 
+.controller-mode .btn-call-next {
+    grid-column: 1 / -1;
+    background: var(--psa-blue);
+}
+
+.controller-mode .action-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+    filter: none;
+    transform: none;
+}
+
 .controller-mode .btn-complete {
     background: #276749;
 }

@@ -10,13 +10,14 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { createLocalDatabase } = require('../local-database');
-const { createMysqlDatabase } = require('../mysql-database');
+const { createLocalDatabase } = require('../server/local-database');
+const { createMysqlDatabase } = require('../server/mysql-database');
 const ExcelJS = require('../public/vendor/exceljs.min.js');
 const { DEPARTMENTS, WINDOWS } = require('../public/js/stats-data.js');
 
 const PH_SG_UTC_OFFSET_MS = 8 * 60 * 60 * 1000;
 const EXPECTED_HEADER = ['Timestamp', 'Department', 'Ticket ID', 'Category', 'Status / Action', 'Window / Counter'];
+const STAFF_COLUMN = 7; // only in reports made after 2026-12-30
 const NO_WINDOW = 'Processing Desk Standby';
 // The export prints `status || action`, so issued tickets appear as WAITING
 // and assigned tickets as SERVING.
@@ -65,7 +66,7 @@ async function main() {
 }
 
 function toLogEntry(row, index, source) {
-    const [readable, department, label, , statusOrAction, windowName] = row.map((cell) => String(cell ?? '').trim());
+    const [readable, department, label, , statusOrAction, windowName, staff] = row.map((cell) => String(cell ?? '').trim());
     const date = row[0] instanceof Date ? new Date(row[0].getTime() - PH_SG_UTC_OFFSET_MS) : parsePhSgTimestamp(readable);
     if (!date) throw new Error(`Row ${index + 2}: cannot read timestamp "${readable}"`);
 
@@ -95,6 +96,7 @@ function toLogEntry(row, index, source) {
     }
 
     if (windowName && windowName !== NO_WINDOW) doc.window = windowName;
+    if (staff) doc.staff = staff;
     doc.action = action;
     if (DEFAULT_REASONS[action]) doc.reason = DEFAULT_REASONS[action];
     if (action === 'TERMINATED' && !doc.window) doc.reason = 'Manual termination by staff';
@@ -171,11 +173,13 @@ async function readReport(file) {
     const sheet = workbook.getWorksheet('Activity Log');
     if (!sheet) throw new Error('Worksheet "Activity Log" not found');
     const rows = [];
-    sheet.eachRow((row) => rows.push(EXPECTED_HEADER.map((_, index) => row.getCell(index + 1).value ?? '')));
+    sheet.eachRow((row) => rows.push(Array.from({ length: STAFF_COLUMN }, (_, index) => row.getCell(index + 1).value ?? '')));
     const headerIndex = rows.findIndex((row) => EXPECTED_HEADER.every((name, index) => row[index] === name));
     if (headerIndex === -1) throw new Error('Unexpected columns in "Activity Log"');
+    // Record ids are made from the row, so older files must keep six columns or a second restore would duplicate them.
+    const hasStaff = rows[headerIndex][STAFF_COLUMN - 1] === 'Staff';
     return rows.slice(headerIndex + 1).filter((row) => row[2])
-        .map(([time, department, label, type, action, window]) => [time, keyOf(DEPARTMENTS, department), label, type, action, keyOf(WINDOWS, window)]);
+        .map(([time, department, label, type, action, window, staff]) => [time, keyOf(DEPARTMENTS, department), label, type, action, keyOf(WINDOWS, window), ...(hasStaff ? [staff] : [])]);
 }
 
 function readOldExport(file) {

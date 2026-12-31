@@ -27,9 +27,9 @@ To change the passwords, stop PSA Queuing and run `tools/reset-mysql-root.ps1` f
 - Email: `admin@psa.local`
 - Initial password: `Admin@12345`
 
-These defaults apply when creating the local administrator for the first time. Existing local accounts and passwords remain in place. Change the initial password using the account password controls. This account is a super admin. Only super admins see **User Management** and **Session Control**; administrators keep everything else on the dashboard. Create staff accounts from the super admin's dashboard; provide their credentials directly, because welcome emails and email password resets are unavailable offline.
+These defaults apply when creating the local administrator for the first time. Existing local accounts and passwords remain in place. The initial password only opens a form to choose a new one; no account can be used while it still has `Admin@12345`. After five wrong passwords for an account, that device must wait five minutes before trying that account again. This account is a super admin. Only super admins see **User Management** and **Session Control**; administrators keep everything else on the dashboard. In **Session Control**, **Make Staff** demotes an administrator or lifts a ban. Create staff accounts from the super admin's dashboard; provide their credentials directly, because welcome emails and email password resets are unavailable offline.
 
-The server checks the login for every staff and admin action. Only taking a ticket at the kiosk and viewing the public display work without one. A login lasts 12 hours and ends when the server restarts; staff then return to the login page, and the queue is kept.
+The server checks the login for every staff and admin action. Only taking a ticket at the kiosk and viewing the public display work without one. Each device can take up to 30 tickets per minute. A login lasts 12 hours and ends when the server restarts; staff then return to the login page, and the queue is kept.
 
 ## Other devices
 
@@ -57,11 +57,11 @@ Add these to `.env` and restart the server:
 
 Make each secret with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`.
 
-**What leaves the office:** ticket numbers, a random code for each ticket, window names, people-ahead counts, the free-seat number, and return times. No names, emails, or photos. If the internet is down, ticketing continues and the page tells customers it is not updating.
+**What leaves the office:** ticket numbers, a random code for each ticket, department and window names, people-ahead counts, the free-seat number, and return times. No names, emails, or photos. If the internet is down, ticketing continues and the page tells customers it is not updating.
 
 The host runs `node server.js` inside `online-status` (Node.js 20 or newer, nothing to install). It must be one process that stays running, because it keeps the latest update in memory only.
 
-Until the seat camera exists, the kiosk and page show "Seat information unavailable". To test with a number, send one from PowerShell; it expires after 60 seconds:
+Until the seat camera exists, the kiosk shows "Wala pang info sa mga upuan" and the page shows "Seat information unavailable". To test with a number, send one from PowerShell; it expires after 60 seconds:
 
 ```powershell
 Invoke-RestMethod http://localhost:3000/api/seat-count -Method Post -ContentType application/json -Headers @{ 'X-Seat-Key' = 'your SEAT_KEY' } -Body '{"free":5}'
@@ -73,7 +73,27 @@ Enable audio on the queue display. Announcements use only installed local speech
 
 ## Backups and moving to another PC
 
-Back up the MySQL database with `mysqldump -u root -p psa_queuing > psa_queuing_backup.sql`, and restore it with `mysql -u root -p psa_queuing < psa_queuing_backup.sql`. (When running with `PSA_DB_DRIVER=json`, stop the server and copy `data/psa-queuing-local.json` instead.) Back up `data/kiosk-media.json`, `data/announcements.json` and `public/uploads/kiosk-media` as well. A damaged database now stops startup instead of silently replacing saved data.
+The server makes one backup a day by itself: at the first start of the day, or within an hour after midnight if it stays on. It keeps the newest 30 days. Administrators can see the last backup, and make one right away, under **Settings → Daily Backup**.
+
+Without further setup, backups go to `data/backups` on the server computer. That does not help if its disk fails, so use a USB drive:
+
+1. Make a folder on the drive, for example `psa-backups`.
+2. Add its path to `.env`: `BACKUP_DIR=E:/psa-backups` on Windows, or `BACKUP_DIR=/media/pi/USB/psa-backups` on a Raspberry Pi.
+3. Restart the server and check **Settings → Daily Backup**.
+
+The server never creates that folder itself. If the drive is unplugged, the page shows an error and the server tries again every hour.
+
+Each day has its own folder with `database.json` (accounts, logs and the queue), `announcements.json` and `kiosk-media.json`. The pictures and videos are shared by all days in `kiosk-media-files`. Backups contain staff accounts and scrambled passwords, so keep the drive somewhere safe. `.env` is not included: keep a separate copy of its settings.
+
+**To restore a backup:**
+
+1. Stop the server.
+2. Copy the day's `database.json` to `data/psa-queuing-local.json`, replacing any file there. Keep a copy of the old file first.
+3. Copy `announcements.json` and `kiosk-media.json` into `data`, and everything in `kiosk-media-files` into `public/uploads/kiosk-media`.
+4. With MySQL, the file is only read into an empty database. On a new computer that happens by itself. On the same computer, set a new name in `.env`, for example `MYSQL_DATABASE=psa_queuing_restored`; the old database is left untouched.
+5. Start the server and sign in with the passwords from that day.
+
+A damaged database stops startup instead of silently replacing saved data.
 
 To move the system offline, copy the entire project folder, including `node_modules`, `public/vendor`, and your `data` folder. The destination PC must already have Node.js installed, or you must bring a Node.js offline installer. Do not run `npm install` on a disconnected PC; the copied dependencies are already included in this workspace.
 

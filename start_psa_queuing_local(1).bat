@@ -14,8 +14,8 @@ rem --- MySQL database settings ---
 rem The MySQL login (MYSQL_USER, MYSQL_PASSWORD) is read from the .env file in this folder.
 if "%PSA_DB_DRIVER%"=="" set PSA_DB_DRIVER=mysql
 
-if not exist "server.js" (
-    echo ERROR: server.js was not found in this folder.
+if not exist "server\server.js" (
+    echo ERROR: server\server.js was not found in this folder.
     echo Open this script from the PSAQueue_local folder.
     pause
     exit /b 1
@@ -64,7 +64,7 @@ echo Database: %PSA_DB_DRIVER%
 echo Log file: %~dp0local-server.log
 echo Node: %NODE_EXE%
 
-start "PSA Queuing Local Server" /min cmd /c "call "%NODE_EXE%" server.js > local-server.log 2>&1"
+start "PSA Queuing Local Server" /min cmd /c "call "%NODE_EXE%" server\server.js > local-server.log 2>&1"
 
 echo Waiting for the server to start...
 timeout /t 4 /nobreak >nul

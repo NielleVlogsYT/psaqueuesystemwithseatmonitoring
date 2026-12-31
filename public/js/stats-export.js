@@ -1,4 +1,4 @@
-// Builds the Excel report of the statistics page. Also loaded by tools/test-stats.cjs.
+// Builds the Excel report of the statistics page. Also loaded by tests/test-stats.cjs.
 (function (root) {
     const Stats = typeof module !== 'undefined' ? require('./stats-data.js') : root.Stats;
     const { DEPARTMENTS, WINDOWS, TYPES } = Stats;
@@ -173,14 +173,14 @@
 
     // tools/import-dashboard-xls.cjs restores data from this sheet: keep its name and columns in step.
     function addActivityLog(workbook, { tickets }, info) {
-        const headers = ['Timestamp', 'Department', 'Ticket ID', 'Category', 'Status / Action', 'Window / Counter'];
-        const sheet = addSheet(workbook, 'Activity Log', info, [26, 20, 18, 15, 34, 18]);
+        const headers = ['Timestamp', 'Department', 'Ticket ID', 'Category', 'Status / Action', 'Window / Counter', 'Staff'];
+        const sheet = addSheet(workbook, 'Activity Log', info, [26, 20, 18, 15, 34, 18, 30]);
         sheet.getRow(4).values = headers;
         styleHeader(sheet.getRow(4), headers.length);
         tickets.flatMap(ticket => ticket.events.map(event => ({ ticket, event, time: new Date(event.iso_timestamp).getTime() })))
             .sort((a, b) => a.time - b.time)
             .forEach(({ ticket, event, time }) => addRow(sheet, [Stats.toPh(time), DEPARTMENTS[ticket.department] || ticket.department, ticket.label,
-                ticket.type, event.action, WINDOWS[event.window] || event.window || ''], [`${DATE} h:mm:ss AM/PM`]));
+                ticket.type, event.action, WINDOWS[event.window] || event.window || '', event.staff || ''], [`${DATE} h:mm:ss AM/PM`]));
         if (!tickets.length) addRow(sheet, ['No activity in this period']);
         finishTable(sheet, 4, headers.length);
     }

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="fil">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no, user-scalable=yes">
@@ -10,10 +10,10 @@
     <link rel="stylesheet" href="/vendor/fonts.css">
     <link rel="stylesheet" href="/css/kiosk.css">
 </head>
-<body>
+<body onresize="fitResult()">
 
 <section id="kioskIdleScreen" hidden class="kiosk-idle-screen" role="button" tabindex="0"
-         aria-label="Tap anywhere to start ticketing" onclick="showKioskHome()"
+         aria-label="Pindutin kahit saan para kumuha ng number" onclick="showKioskHome()"
          onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();showKioskHome()}">
     <img id="kioskIdleImage" class="kiosk-idle-media" alt="Kiosk information">
     <video id="kioskIdleVideo" class="kiosk-idle-media" muted playsinline hidden></video>
@@ -24,9 +24,9 @@
         <div class="card-body p-5">
             <div class="text-center mb-4">
                 <img src="/res/PSA-removebg-preview.png" alt="PSA Logo" class="psa-logo">
-                <h1 class="font-weight-bold mb-2">Get Your Queue Ticket</h1>
-                <p class="lead">Select a service to get started</p>
-                <p id="seatStatus" class="seat-status" role="status">Seat information unavailable</p>
+                <h1 class="font-weight-bold mb-2">Kumuha ng Number Dito</h1>
+                <p class="lead">Pindutin kung ano ang kailangan mo</p>
+                <p id="seatStatus" class="seat-status" role="status">Wala pang info sa mga upuan</p>
                 <div class="gold-divider"></div>
             </div>
 
@@ -53,8 +53,8 @@
 
 <div id="selectionOverlay" class="popup-overlay">
     <div class="popup-box text-center" role="dialog" aria-modal="true" aria-labelledby="selectionTitle">
-        <h2 id="selectionTitle" class="font-weight-bold mb-2">Select Category</h2>
-        <p class="small text-muted mb-4">Choose the ticket type for this service</p>
+        <h2 id="selectionTitle" class="font-weight-bold mb-2">Piliin ang ticket mo</h2>
+        <p class="small text-muted mb-4">Pindutin kung alin ang para sa iyo</p>
         <button class="btn btn-primary btn-xl btn-block mb-3" onclick="requestTicket(false)">
             <i class="fas fa-user mr-2"></i> Regular
         </button>
@@ -67,13 +67,13 @@
         <button id="lcroTicketButton" class="btn btn-info btn-xl btn-block mb-3" onclick="requestTicket(false, false, true)" style="display: none;">
             <i class="fas fa-file-signature mr-2"></i> LCRO
         </button>
-        <p class="small text-muted mb-3">Priority lanes serve pregnant women, people with disabilities, and senior citizens</p>
+        <p class="small text-muted mb-3">Ang Priority ay para sa mga buntis, PWD, at senior citizen</p>
         <button class="btn btn-link text-muted" onclick="closeAll()">Cancel</button>
     </div>
 </div>
 
 <div id="resultOverlay" class="popup-overlay">
-    <div class="popup-box text-center" role="dialog" aria-modal="true" aria-live="polite" aria-label="Ticket result">
+    <div class="popup-box text-center" role="dialog" aria-modal="true" aria-live="polite" aria-label="Ang ticket mo">
         <div id="resultContent" aria-live="polite"></div>
     </div>
 </div>

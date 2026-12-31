@@ -1,4 +1,4 @@
-// Ticket calculations for the statistics page and its Excel export. Also loaded by tools/test-stats.cjs.
+// Ticket calculations for the statistics page and its Excel export. Also loaded by tests/test-stats.cjs.
 (function (root) {
     const PH_OFFSET_MS = 8 * 60 * 60 * 1000;
     const DAY_MS = 24 * 60 * 60 * 1000;
@@ -165,7 +165,7 @@
 
     const api = {
         TYPES, RESULTS, DEPARTMENTS, WINDOWS, toPh, toPhDay, dayDate, formatHour, formatDay, formatRange,
-        buildTickets, filterTickets, summarize, periodRange, groupByTime, busyHours, byWindow
+        getType, buildTickets, filterTickets, summarize, periodRange, groupByTime, busyHours, byWindow
     };
     if (typeof module !== 'undefined') module.exports = api;
     else root.Stats = api;

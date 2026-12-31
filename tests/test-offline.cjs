@@ -53,6 +53,24 @@ test('queue speech chooses local voices instead of remote voices', () => {
     assert.equal(context.selectTargetDeviceVoice('en-US'), null);
 });
 
+test('the display fits waiting tickets in its rows', () => {
+    const html = fs.readFileSync(path.join(root, 'public/queue_Status.html'), 'utf8');
+    const start = html.indexOf('    const isWide =');
+    const end = html.indexOf('\n    const ticketHtml', start);
+    assert.ok(start >= 0 && end > start, 'the display counts the tickets that fit');
+    const context = {};
+    vm.runInNewContext(`${html.slice(start, end)}\nglobalThis.countThatFit = countThatFit;`, context);
+    const regular = count => Array.from({ length: count }, () => ({ label: 'CR-R-001' }));
+    const lcro = { label: 'LCRO-Client-001' };
+
+    assert.equal(context.countThatFit([], 3), 0);
+    assert.equal(context.countThatFit(regular(6), 3), 6, 'a full list needs no "+N more"');
+    assert.equal(context.countThatFit(regular(7), 3), 5, '"+N more" takes the last place');
+    assert.equal(context.countThatFit([lcro, lcro, lcro], 3), 3);
+    assert.equal(context.countThatFit([lcro, lcro, lcro, lcro], 3), 2);
+    assert.equal(context.countThatFit([...regular(1), lcro, ...regular(2)], 3), 4, 'an LCRO ticket starts on a new row');
+});
+
 test('kiosk shows uploaded media after five idle minutes and wakes on tap', async () => {
     const timeouts = new Map();
     const listeners = {};
@@ -66,7 +84,7 @@ test('kiosk shows uploaded media after five idle minutes and wakes on tap', asyn
         kioskHome: { hidden: false },
         selectionOverlay: { style: {}, querySelectorAll: () => [] },
         resultOverlay: { style: {}, querySelector: () => ({ focus() {} }) },
-        resultContent: { innerHTML: '' },
+        resultContent: { innerHTML: '', style: { setProperty() {} }, getBoundingClientRect: () => ({}), parentElement: { style: {}, getBoundingClientRect: () => ({}) } },
         updatingTicketButton: { style: {} },
         lcroTicketButton: { style: {} }
     };
@@ -145,7 +163,7 @@ test('kiosk ignores a cancelled video but moves on when autoplay is blocked', as
 test('kiosk shows seats and keeps the QR code up longer', () => {
     const listeners = {};
     const timers = [];
-    const elements = { seatStatus: {}, resultContent: {} };
+    const elements = { seatStatus: {}, resultContent: { style: { setProperty() {} }, getBoundingClientRect: () => ({}), parentElement: { style: {}, getBoundingClientRect: () => ({}) } } };
     const context = {
         io: () => ({ on: (name, listener) => { listeners[name] = listener; } }),
         document: {
@@ -156,23 +174,23 @@ test('kiosk shows seats and keeps the QR code up longer', () => {
         clearTimeout() {}, console
     };
     vm.runInNewContext(fs.readFileSync(path.join(root, 'public/js/kiosk.js'), 'utf8'), context);
-    const ticket = { label: 'NID-R-025', dept: 'national', aheadText: 'About 6 people ahead' };
+    const ticket = { label: 'NID-R-025', dept: 'national', aheadText: 'Mga 6 tao pa ang nauuna sa iyo' };
 
-    listeners.seat_status({ text: 'At least 5 free seats' });
-    assert.equal(elements.seatStatus.textContent, 'At least 5 free seats');
+    listeners.seat_status({ text: 'May 5 o higit pang bakanteng upuan' });
+    assert.equal(elements.seatStatus.textContent, 'May 5 o higit pang bakanteng upuan');
     listeners.ticket_assigned({ ...ticket, statusUrl: 'https://status.example/t/0', qrSvg: '<svg id="qr"></svg>' });
-    for (const text of ['<svg id="qr"></svg>', 'About 6 people ahead', 'At least 5 free seats', 'Resetting in 30 seconds']) {
+    for (const text of ['<svg id="qr"></svg>', 'Mga 6 tao pa ang nauuna sa iyo', 'May 5 o higit pang bakanteng upuan', 'sa loob ng 30 segundo']) {
         assert.ok(elements.resultContent.innerHTML.includes(text), text);
     }
     assert.deepEqual(timers, [30000]);
 
     listeners.ticket_assigned(ticket);
-    assert.doesNotMatch(elements.resultContent.innerHTML, /<svg|Scan/);
-    assert.match(elements.resultContent.innerHTML, /Resetting in 5 seconds/);
+    assert.doesNotMatch(elements.resultContent.innerHTML, /<svg|I-scan/);
+    assert.match(elements.resultContent.innerHTML, /sa loob ng 5 segundo/);
     assert.deepEqual(timers, [30000, 5000]);
 
     listeners.disconnect();
-    assert.equal(elements.seatStatus.textContent, 'Seat information unavailable');
+    assert.equal(elements.seatStatus.textContent, 'Wala pang info sa mga upuan');
 });
 
 test('local assets, accounts, queue operations and restart work without external connections', { timeout: 40000 }, async () => {
@@ -207,7 +225,7 @@ async function runOfflineScenario(databaseEnv) {
     let output = '';
     async function start(extraEnv = {}) {
         output = '';
-        child = spawn(process.execPath, ['--require', path.join(__dirname, 'offline-network-guard.cjs'), '--require', shortRequeue, 'server.js'], {
+        child = spawn(process.execPath, ['--require', path.join(__dirname, 'offline-network-guard.cjs'), '--require', shortRequeue, 'server/server.js'], {
             cwd: root, windowsHide: true,
             env: { ...process.env, PORT: '0', HOST: '127.0.0.1', LOCAL_DB_PATH: database,
                 KIOSK_MEDIA_MANIFEST: path.join(temporary, 'kiosk-media.json'),
@@ -216,7 +234,7 @@ async function runOfflineScenario(databaseEnv) {
                 LOCAL_MODE: '0', PSA_LOCAL_MODE: '0',
                 LOCAL_ADMIN_EMAIL: 'offline@test.local', LOCAL_ADMIN_PASSWORD: 'OfflineTest123!',
                 // Blank values also win over a real .env file, so tests never send anything online.
-                SEAT_KEY: 'seat-test-key', STATUS_PAGE_URL: '', STATUS_PAGE_KEY: '', ...databaseEnv, ...extraEnv },
+                BACKUP_DIR: '', SEAT_KEY: 'seat-test-key', STATUS_PAGE_URL: '', STATUS_PAGE_KEY: '', ...databaseEnv, ...extraEnv },
             stdio: ['ignore', 'pipe', 'pipe']
         });
         child.stdout.on('data', chunk => { output += chunk; });
@@ -298,7 +316,7 @@ async function runOfflineScenario(databaseEnv) {
         const { label } = await event('ticket_assigned', () => kiosk.emit('issue_ticket', { dept: 'civil' }), undefined, kiosk);
         const waiting = async () => (await event('queue_update', () => kiosk.emit('request_queue_update'), undefined, kiosk)).waitingQueue.civil;
         const ticketId = (await waiting()).find(ticket => ticket.label === label).id;
-        for (const name of ['assign_ticket', 'complete_ticket', 'terminate_ticket', 'requeue_ticket', 'manual_requeue_waiting_ticket',
+        for (const name of ['assign_ticket', 'call_next', 'complete_ticket', 'terminate_ticket', 'requeue_ticket', 'manual_requeue_waiting_ticket',
             'acknowledge_requeue_ticket', 'manual_terminate_waiting_ticket', 'repeat_voice', 'register_active_user', 'register_controller_window',
             'reset_system', 'reset_queues', 'reset_Dailyqueues', 'kick_user']) {
             await event('login_required', () => kiosk.emit(name, { dept: 'civil', window: 'window1', ticketId, ticketNumber: label }), undefined, kiosk);
@@ -330,7 +348,7 @@ async function runOfflineScenario(databaseEnv) {
         assert.equal((await sendSeats(4, 'wrong')).status, 401);
         for (const free of [-1, 1.5, '5', 501, null]) assert.equal((await sendSeats(free, 'seat-test-key')).status, 400, String(free));
         const seen = await event('seat_status', async () => assert.equal((await sendSeats(4, 'seat-test-key')).status, 204), undefined, kiosk);
-        assert.deepEqual(seen, { text: 'At least 4 free seats' });
+        assert.deepEqual(seen, { text: 'May 4 o higit pang bakanteng upuan' });
         const late = io(base, { transports: ['websocket'], autoConnect: false, forceNew: true });
         try {
             assert.deepEqual(await event('seat_status', () => late.connect(), undefined, late), seen, 'a new screen gets the current seats');
@@ -344,17 +362,22 @@ async function runOfflineScenario(databaseEnv) {
             await stop();
             await start({ STATUS_PAGE_URL: statusBase, STATUS_PAGE_KEY: 'status-test-key' });
             kiosk = await connect('');
+            socket = await connect(await login('staff@test.local', 'StaffTest123!'));
             const ticket = await event('ticket_assigned', () => kiosk.emit('issue_ticket', { dept: 'national' }), undefined, kiosk);
             assert.match(ticket.statusUrl, /\/t\/[0-9a-f]{16}$/);
             assert.ok(ticket.statusUrl.startsWith(statusBase));
             assert.match(ticket.qrSvg, /^<svg/);
+            const { waitingQueue } = await event('queue_update', () => socket.emit('request_queue_update'));
+            const { id: ticketId } = waitingQueue.national.find(({ label }) => label === ticket.label);
+            socket.emit('assign_ticket', { dept: 'national', window: 'window2', ticketId });
             const statusUrl = ticket.statusUrl.replace('/t/', '/api/status/');
             let shown;
-            for (let attempt = 0; attempt < 70 && shown?.label !== ticket.label; attempt++) {
+            for (let attempt = 0; attempt < 70 && !shown?.title.startsWith('Go to'); attempt++) {
                 await new Promise(resolve => setTimeout(resolve, 100));
                 shown = await (await fetch(statusUrl)).json();
             }
             assert.equal(shown.label, ticket.label);
+            assert.equal(shown.title, 'Go to National ID, Window 2', 'both departments have a Window 2');
         } finally {
             online.closeAllConnections();
             online.close();
@@ -449,7 +472,7 @@ async function runOfflineScenario(databaseEnv) {
         }));
         assert.deepEqual(repeatedVoice, { ticketNumber: 'NID-R-001', windowName: 'Window 1' });
         const first = await event('ticket_assigned', () => socket.emit('issue_ticket', { dept: 'national' }));
-        assert.equal(first.aheadText, 'You may be next');
+        assert.equal(first.aheadText, 'Baka ikaw na ang susunod');
         assert.ok(!('statusUrl' in first) && !('qrSvg' in first), 'no QR code while online sending is off');
         let state = await event('queue_update', () => socket.emit('request_queue_update'));
         const ticket = state.waitingQueue.national.find(ticket => ticket.label === first.label);
@@ -563,7 +586,7 @@ async function runOfflineScenario(databaseEnv) {
 }
 
 test('damaged local database is preserved and startup fails safely', () => {
-    const { createLocalDatabase } = require('../local-database');
+    const { createLocalDatabase } = require('../server/local-database');
     const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'psa-damaged-'));
     const file = path.join(temporary, 'database.json');
     try {

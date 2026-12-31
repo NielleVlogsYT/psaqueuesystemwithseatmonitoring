@@ -124,17 +124,19 @@ socket.on('disconnect', () => { onlineUsers = queueState = null; renderBoard(); 
 socket.emit('request_queue_update');
 
 document.getElementById('btnKick').addEventListener('click', () => {
-    const email = document.getElementById('kickEmail').value;
+    const input = document.getElementById('kickEmail');
     const status = document.getElementById('kickStatus');
-    status.className = email ? 'status-msg text-success' : 'status-msg text-error';
-    if (!email) return status.innerText = 'Please enter an email.';
-    status.innerText = '';
-    socket.emit('kick_user', email, (found) => {
-        status.className = found ? 'status-msg text-success' : 'status-msg text-error';
-        status.innerText = found ? `${email} was signed out.` : 'No account has this email.';
-    });
-    document.getElementById('kickEmail').value = ''; 
-    setTimeout(() => document.getElementById('kickStatus').innerText = '', 4000);
+    const email = input.value.trim();
+    const show = (text, good) => {
+        status.className = good ? 'status-msg text-success' : 'status-msg text-error';
+        status.innerText = text;
+        setTimeout(() => { status.innerText = ''; }, 4000);
+    };
+    if (!email) return show('Please enter an email.', false);
+    showConfirmModal('kickUser', () => {
+        socket.emit('kick_user', email, (found) => show(found ? `${email} was signed out.` : 'No account has this email.', found));
+        input.value = '';
+    }, email);
 });
 
 const handleAccessChange = async (endpoint, successMsg, role) => {
@@ -172,6 +174,11 @@ const confirmAccessChange = (type, onConfirm) => {
 document.getElementById('btnBan').addEventListener('click', () => {
     confirmAccessChange('banUser', () => {
         handleAccessChange('/api/ban-user', "User banned and kicked.");
+    });
+});
+document.getElementById('btnMakeStaff').addEventListener('click', () => {
+    confirmAccessChange('makeStaff', () => {
+        handleAccessChange('/api/set-role', "User role changed to Staff.", 'controller');
     });
 });
 document.getElementById('btnMakeAdmin').addEventListener('click', () => {
@@ -268,6 +275,8 @@ function showConfirmModal(type, onConfirm, subject) {
         resetQueues: { title: 'Resetting All Queues to 0', text: 'Are you sure you want to reset all queues to 0? Every waiting ticket is cleared and the logs move to Master History.', icon: 'fas fa-sync-alt', danger: true, action: 'Reset All' },
         resetDailyQueues: { title: 'Resetting Today\'s Queues to 0', text: 'Are you sure you want to reset today\'s queues to 0? Today\'s ticket logs are permanently deleted.', icon: 'fas fa-calendar-day', danger: true, action: 'Reset Today' },
         banUser: { title: 'Banning a User', text: 'Are you sure you want to ban this user?', icon: 'fas fa-user-slash', danger: true, action: 'Ban User' },
+        kickUser: { title: 'Signing Out a User', text: 'Are you sure you want to sign out this user on every device?', icon: 'fas fa-sign-out-alt', danger: true, action: 'Kick User' },
+        makeStaff: { title: 'Changing User Role to Staff', text: 'Are you sure you want to make this user queue staff? They lose admin access, and a ban is lifted.', icon: 'fas fa-user', action: 'Make Staff' },
         makeAdmin: { title: 'Changing User Role to Admin', text: 'Are you sure you want to make this user an admin?', icon: 'fas fa-user-shield', action: 'Make Admin' },
         makeSuperAdmin: { title: 'Changing User Role to Super Admin', text: 'Are you sure you want to make this user a super admin? They will be able to manage accounts and sign staff out.', icon: 'fas fa-user-shield', action: 'Make Super Admin' },
         deleteUser: { title: 'Delete User', text: 'Are you sure you want to delete this user?', icon: 'fas fa-user-times', danger: true, action: 'Delete User' },
@@ -684,10 +693,11 @@ const rowsPerTicketPage = 10 ;
 const formatLogLine = (log) => {
     return {
         timestamp: log.timestamp_readable || (log.iso_timestamp ? new Date(log.iso_timestamp).toLocaleString() : new Date().toLocaleString()),
-        customerType: log.customerType || log.category || (log.isPriority === true ? 'Priority' : log.isPriority === false ? 'Regular' : 'Priority'),
+        customerType: Stats.getType(log),
         department: log.department || (log.dept ? log.dept.toUpperCase() : 'UNKNOWN'),
         ticketId: log.ticketId || log.label || log.id || 'un',
         windows: log.windows || log.window || '',
+        staff: log.staff || '',
         status: log.status || log.action || 'Unknown'
     };
 };
@@ -714,7 +724,7 @@ const renderLogs = () => {
 
     const filteredLogs = getFilteredLogs();
     if (filteredLogs.length === 0) {
-        tableBody.innerHTML = `<tr><td colspan="7" class="table-message">${systemLogs.length ? 'No tickets match these filters.' : 'No logs available.'}</td></tr>`;
+        tableBody.innerHTML = `<tr><td colspan="8" class="table-message">${document.getElementById('ticketLogDateFilter').value || document.getElementById('ticketLogDeptFilter').value ? 'No tickets match these filters.' : 'No logs available.'}</td></tr>`;
         if (pageInfo) pageInfo.innerText = "Page 1 of 1";
         if (btnPrev) btnPrev.disabled = true;
         if (btnNext) btnNext.disabled = true;
@@ -740,6 +750,7 @@ const renderLogs = () => {
                 <td>${escapeHtml(departmentNames[String(row.department).toLowerCase()] || row.department)}</td>
                 <td class="cell-strong">${escapeHtml(row.ticketId)}</td>
                 <td>${escapeHtml(windowNames[row.windows] || row.windows || 'Unassigned')}</td>
+                <td>${escapeHtml(row.staff || '-')}</td>
                 <td>${getStatusBadge(row.status)}</td>
                 <td><button class="delete-btn" data-id="${escapeHtml(log._id)}" data-collection="${log.archivedAt ? 'master_history' : 'ticket_logs'}" aria-label="Delete log for ${escapeHtml(row.ticketId)}">Delete</button></td>
             </tr>`;
@@ -758,38 +769,31 @@ const renderLogs = () => {
 };
 
 const loadSystemLogs = async () => {
+    const dateInput = document.getElementById('ticketLogDateFilter');
+    const deptInput = document.getElementById('ticketLogDeptFilter');
+    const [date, department] = [dateInput.value, deptInput.value];
+    // Without a date, only the logs since the last reset; a date also looks in the history.
+    const params = new URLSearchParams(date ? { date } : { liveOnly: 'true' });
+    if (department) params.append('department', department);
+
+    let logs = [];
     try {
-        const filterDate = document.getElementById('ticketLogDateFilter').value;
-        const filterDept = document.getElementById('ticketLogDeptFilter').value;
-        
-        let url = '/api/system-logs/ticket_logs';
-        const params = new URLSearchParams({ liveOnly: 'true' });
-        if (filterDate) params.append('date', filterDate);
-        if (filterDept) params.append('department', filterDept);
-        url += '?' + params.toString();
-        
-        const response = await fetch(url);
-        const data = await response.json();
-        if (data.success && Array.isArray(data.logs)) {
-            systemLogs = data.logs;
-        } else {
-            systemLogs = [];
-        }
+        const data = await fetch(`/api/system-logs/ticket_logs?${params}`).then(response => response.json());
+        if (data.success && Array.isArray(data.logs)) logs = data.logs;
     } catch (err) {
-        systemLogs = [];
+        console.error('Failed to load logs:', err);
     }
+    if (dateInput.value !== date || deptInput.value !== department) return; // the filters changed; a newer request is on its way
+    systemLogs = logs;
     renderLogs();
 };
 
-document.getElementById('ticketLogDateFilter').addEventListener('change', () => {
-    currentTicketLogPage = 1;
-    renderLogs();
-});
-
-document.getElementById('ticketLogDeptFilter').addEventListener('change', () => {
-    currentTicketLogPage = 1;
-    renderLogs();
-});
+for (const id of ['ticketLogDateFilter', 'ticketLogDeptFilter']) {
+    document.getElementById(id).addEventListener('change', () => {
+        currentTicketLogPage = 1;
+        loadSystemLogs();
+    });
+}
 
 document.getElementById('btnPrevTicketLogs').addEventListener('click', () => {
     if (currentTicketLogPage > 1) { currentTicketLogPage--; renderLogs(); }
@@ -808,7 +812,7 @@ const downloadLogsAsCSV = () => {
         return;
     }
 
-    const headers = ["Timestamp", "Customer Type", "Department", "Ticket ID", "Windows", "Status"];
+    const headers = ["Timestamp", "Customer Type", "Department", "Ticket ID", "Windows", "Status", "Staff"];
     const csvLines = [
         headers.join(","),
         ...rowsToExport.map(log => {
@@ -819,7 +823,8 @@ const downloadLogsAsCSV = () => {
                 row.department,
                 row.ticketId,
                 row.windows,
-                row.status
+                row.status,
+                row.staff
             ].map(value => `"${String(value ?? "").replace(/"/g, '""')}"`).join(",");
         })
     ];
@@ -973,17 +978,6 @@ darkModeToggle.addEventListener('change', function(e) {
     localStorage.setItem('psa_dark_mode', e.target.checked ? 'enabled' : 'disabled');
 });
 
-const notificationsToggle = document.getElementById('notificationsToggle');
-if (localStorage.getItem('psa_notifications') === 'disabled') {
-    notificationsToggle.checked = false;
-} else {
-    notificationsToggle.checked = true;
-}
-
-notificationsToggle.addEventListener('change', function(e) {
-    localStorage.setItem('psa_notifications', e.target.checked ? 'enabled' : 'disabled');
-});
-
 document.getElementById('btnSwitchController').addEventListener('click', () => {
     window.location.href = 'queue-control.html';
 });
@@ -1011,9 +1005,34 @@ document.getElementById('btnCancelAccount').addEventListener('click', () => {
     accountModal.classList.remove('active');
 });
 
-document.getElementById('btnSaveAccount').addEventListener('click', () => {
+document.getElementById('btnSaveAccount').addEventListener('click', async () => {
     const statusEl = document.getElementById('accountUpdateStatus');
-    statusEl.innerText = 'Local mode account changes are managed from the user list.';
+    const button = document.getElementById('btnSaveAccount');
+    const currentPassword = document.getElementById('accCurrentPassword').value;
+    const newPassword = document.getElementById('accNewPassword').value;
+    const show = (text, good) => {
+        statusEl.className = good ? 'status-msg text-success' : 'status-msg text-error';
+        statusEl.innerText = text;
+    };
+    if (!currentPassword || !newPassword) return show('Please fill in all password fields.');
+    if (newPassword !== document.getElementById('accConfirmNewPassword').value) return show('The two new passwords do not match.');
+
+    button.disabled = true;
+    try {
+        const response = await fetch('/api/local-change-password', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: auth.currentUser.email, currentPassword, newPassword })
+        });
+        const result = await response.json();
+        if (!response.ok || !result.success) throw new Error(result.error || 'Could not change the password.');
+        for (const id of ['accCurrentPassword', 'accNewPassword', 'accConfirmNewPassword']) document.getElementById(id).value = '';
+        show('Password changed. Other devices were signed out.', true);
+    } catch (error) {
+        show(error.message);
+    } finally {
+        button.disabled = false;
+    }
 });
 
 document.querySelectorAll('.toggle-password').forEach(icon => {
@@ -1054,6 +1073,34 @@ document.getElementById('btnCloseKioskMediaTop').addEventListener('click', () =>
 document.getElementById('btnCloseKioskMedia').addEventListener('click', () => kioskMediaModal.classList.remove('active'));
 
 // Closing keeps unsaved lines, so reopening shows them with the "Not on the TV yet" note.
+// Daily backup: GET shows the last one, POST makes another.
+async function updateBackupStatus(method) {
+    const status = document.getElementById('backupStatus');
+    const button = document.getElementById('btnBackUpNow');
+    button.disabled = true;
+    if (method === 'POST') status.innerText = 'Backing up...';
+    try {
+        const response = await fetch('/api/backup', { method, cache: 'no-store' });
+        const { error, lastBackup, folder, sameComputer } = await response.json();
+        if (!folder) throw new Error(error);
+        const last = lastBackup
+            ? `Last backup: ${new Date(lastBackup).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}.`
+            : 'No backup yet.';
+        const place = sameComputer ? 'Saved on the server computer only. Set up a USB drive to be safe if its disk fails.' : `Saved in ${folder}.`;
+        status.innerText = error ? `The backup failed. ${error} ${last}` : `${last} ${place}`;
+        status.classList.toggle('text-error', Boolean(error));
+        if (method === 'POST') showToast(error ? 'The backup failed.' : 'Backup saved.', Boolean(error));
+    } catch (err) {
+        console.error('Backup status failed:', err);
+        status.innerText = 'Could not check the backup.';
+        status.classList.add('text-error');
+    } finally {
+        button.disabled = false;
+    }
+}
+document.getElementById('btnBackUpNow').addEventListener('click', () => updateBackupStatus('POST'));
+updateBackupStatus('GET');
+
 const announcementsModal = document.getElementById('announcementsModal');
 
 document.getElementById('btnManageAnnouncements').addEventListener('click', () => announcementsModal.classList.add('active'));
