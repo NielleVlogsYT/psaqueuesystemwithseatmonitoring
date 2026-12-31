@@ -4,7 +4,7 @@ const mysql = require('mysql2/promise');
 
 // The MySQL login lives in the git-ignored .env file; real environment variables win over it.
 try {
-    process.loadEnvFile(path.join(__dirname, '.env'));
+    process.loadEnvFile(path.join(__dirname, '..', '.env'));
 } catch (error) {
     if (error.code !== 'ENOENT') throw error;
 }

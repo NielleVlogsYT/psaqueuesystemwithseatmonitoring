@@ -12,8 +12,8 @@ set LOCAL_DB_PATH=%~dp0psa-queue-server\data\psa-queuing-local.json
 set LOCAL_ADMIN_EMAIL=admin@psa.local
 if "%LOCAL_ADMIN_PASSWORD%"=="" set LOCAL_ADMIN_PASSWORD=Admin@12345
 
-if not exist "%SERVER_DIR%\server.js" (
-    echo ERROR: server.js was not found in:
+if not exist "%SERVER_DIR%\server\server.js" (
+    echo ERROR: server\server.js was not found in:
     echo %SERVER_DIR%
     pause
     exit /b 1
@@ -61,7 +61,7 @@ echo Local port: %PORT%
 echo Log file: %~dp0local-server.log
 echo Node: %NODE_EXE%
 
-start "PSA Queuing Local Server" /min /d "%SERVER_DIR%" cmd /c "call "%NODE_EXE%" server.js > "%~dp0local-server.log" 2>&1"
+start "PSA Queuing Local Server" /min /d "%SERVER_DIR%" cmd /c "call "%NODE_EXE%" server\server.js > "%~dp0local-server.log" 2>&1"
 
 echo Waiting for the server to start...
 timeout /t 4 /nobreak >nul

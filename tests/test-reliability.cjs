@@ -84,7 +84,7 @@ test('a new call waits for the one being spoken', () => {
 });
 
 test('a staff window registers again after a lost connection', async () => {
-    const source = fs.readFileSync(path.join(root, 'public/controller-auth.js'), 'utf8').replace('export async', 'async');
+    const source = fs.readFileSync(path.join(root, 'public/js/controller-auth.js'), 'utf8').replace('export async', 'async');
     const sent = [];
     const listeners = {};
     const context = {
@@ -131,6 +131,53 @@ test('a staff window names its department on repeat and keeps one refresh timer'
     assert.equal(repeatFrom('national', 'priorityWindow'), 'National ID Priority Window');
 });
 
+test('Call Next is offered only when the window is free and someone is here', () => {
+    const source = fs.readFileSync(path.join(root, 'public/js/dashboard-controller.js'), 'utf8').replace(/^import .*$/m, '');
+    const listeners = {}, elements = {}, sent = [];
+    const element = id => elements[id] ??= { classList: { toggle() {} }, addEventListener: (name, run) => { elements[id].click = run; } };
+    vm.runInNewContext(source, {
+        console, window: {}, initControllerSession() {}, setInterval() {}, Date,
+        io: () => ({ on: (name, run) => { listeners[name] = run; }, emit: (name, data) => sent.push([name, data.dept, data.window]) }),
+        document: { body: { dataset: { dept: 'civil', window: 'window2', pageLocation: 'Test' } }, getElementById: element, addEventListener: (name, run) => run() }
+    });
+    const disabledWith = (current, waiting) => {
+        listeners.queue_update({ currentServing: { civil: { window2: current } }, waitingQueue: { civil: waiting } });
+        return elements['btn-call-next'].disabled;
+    };
+    const here = { id: '1', label: 'CR-R-001' };
+    assert.equal(disabledWith(null, []), true);
+    assert.equal(disabledWith(null, [{ ...here, requeueTime: Date.now() }]), true);
+    assert.equal(disabledWith({ id: '2', label: 'CR-R-002' }, [here]), true);
+    assert.equal(disabledWith(null, [here]), false);
+    elements['btn-call-next'].click();
+    assert.deepEqual(sent, [['call_next', 'civil', 'window2']]);
+    for (const file of ['CR_REG', 'NID_P', 'NID_W1', 'NID_W2']) {
+        assert.match(fs.readFileSync(path.join(root, `public/controller/${file}.html`), 'utf8'), /id="btn-call-next"/, file);
+    }
+});
+
+test('removing a missed ticket asks first, and leaving a window is not a logout', async () => {
+    const source = fs.readFileSync(path.join(root, 'public/js/dashboard-controller.js'), 'utf8').replace(/^import .*$/m, '');
+    const listeners = {}, elements = {}, sent = [], requests = [];
+    const element = id => elements[id] ??= { style: {}, classList: { toggle() {}, add() {}, remove() {} }, contains: () => true, addEventListener: (name, run) => { elements[id].click = run; } };
+    const window = { location: {} };
+    vm.runInNewContext(source, {
+        console, window, initControllerSession() {}, setInterval() {}, Date, fetch: async url => { requests.push(url); },
+        io: () => ({ on: (name, run) => { listeners[name] = run; }, emit: (name, data) => sent.push([name, data.ticketId]) }),
+        document: { body: { dataset: { dept: 'national', window: 'window1', pageLocation: 'Test' } }, getElementById: element, addEventListener: (name, run) => run() }
+    });
+    listeners.queue_update({ currentServing: {}, waitingQueue: { national: [{ id: '7', label: 'NID-R-007', requeueTime: Date.now() }] } });
+    const button = { getAttribute: name => name === 'data-terminate-id' ? '7' : null };
+    elements['queue-items-regular'].click({ target: { closest: () => button } });
+    assert.deepEqual(sent, [], 'nothing is removed before the answer');
+    assert.match(elements['modal-text'].innerText, /NID-R-007/);
+    elements['modal-confirm-btn'].onclick();
+    assert.deepEqual(sent, [['manual_terminate_waiting_ticket', '7']]);
+    elements['btn-exit'].click({ preventDefault() {} });
+    await elements['modal-confirm-btn'].onclick();
+    assert.deepEqual([window.location.href, requests], ['/queue-control.html', []]);
+});
+
 test('server keeps working through faults (JSON file)', () => runFaults({ PSA_DB_DRIVER: 'json' }));
 
 test('server keeps working through faults (MySQL)', { skip: mysqlTestPassword === undefined && 'set PSA_TEST_MYSQL_PASSWORD to run' }, async () => {
@@ -155,7 +202,19 @@ async function runFaults(databaseEnv) {
     // as on a PC that slept through midnight.
     fs.writeFileSync(clock, `const fs = require('fs'); const Real = Date;
         const now = () => Real.now() + (fs.existsSync(${JSON.stringify(nextDayFlag)}) ? ${DAY_MS} : 0);
-        globalThis.Date = class extends Real { constructor(...a) { a.length ? super(...a) : super(now()); } static now() { return now(); } };`);
+        globalThis.Date = class extends Real { constructor(...a) { a.length ? super(...a) : super(now()); } static now() { return now(); } };
+        // Saving a record takes a moment, as in MySQL, so presses at the same time overlap.
+        const files = require(${JSON.stringify(path.join(root, 'server/local-database.js'))});
+        const { createLocalDatabase } = files;
+        files.createLocalDatabase = file => {
+            const database = createLocalDatabase(file);
+            return { collection(name) {
+                const collection = database.collection(name);
+                const { insertOne } = collection;
+                collection.insertOne = async entry => { await new Promise(resolve => setTimeout(resolve, 5)); return insertOne(entry); };
+                return collection;
+            } };
+        };`);
     // Yesterday's reset was interrupted: its log is already in the history but not yet removed from the live logs.
     const yesterday = Date.now() - DAY_MS;
     const oldTicket = { id: 'old', label: 'NID-R-006', department: 'national', isPriority: false };
@@ -171,13 +230,13 @@ async function runFaults(databaseEnv) {
     const clients = [];
     async function start() {
         output = '';
-        child = spawn(process.execPath, ['--require', path.join(__dirname, 'offline-network-guard.cjs'), '--require', clock, 'server.js'], {
+        child = spawn(process.execPath, ['--require', path.join(__dirname, 'offline-network-guard.cjs'), '--require', clock, 'server/server.js'], {
             cwd: root, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
             env: { ...process.env, PORT: '0', HOST: '127.0.0.1', LOCAL_DB_PATH: database,
                 KIOSK_MEDIA_MANIFEST: path.join(temporary, 'media.json'), KIOSK_MEDIA_DIRECTORY: path.join(temporary, 'media'),
                 ANNOUNCEMENTS_FILE: path.join(temporary, 'announcements.json'),
                 LOCAL_ADMIN_EMAIL: 'default@test.local', LOCAL_ADMIN_PASSWORD: 'DefaultTest123!',
-                SEAT_KEY: '', STATUS_PAGE_URL: '', STATUS_PAGE_KEY: '', ...databaseEnv }
+                BACKUP_DIR: '', SEAT_KEY: '', STATUS_PAGE_URL: '', STATUS_PAGE_KEY: '', ...databaseEnv }
         });
         for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { output += chunk; });
         for (let attempt = 0; attempt < 400; attempt++) {
@@ -297,7 +356,7 @@ async function runFaults(databaseEnv) {
 
         // Bad messages are refused and change nothing.
         const { id: ticketId } = (await queueOf(two)).waitingQueue.national[0];
-        const windowEvents = ['assign_ticket', 'complete_ticket', 'terminate_ticket', 'requeue_ticket'];
+        const windowEvents = ['assign_ticket', 'call_next', 'complete_ticket', 'terminate_ticket', 'requeue_ticket'];
         const ticketEvents = ['manual_requeue_waiting_ticket', 'acknowledge_requeue_ticket', 'manual_terminate_waiting_ticket'];
         for (const name of [...windowEvents, ...ticketEvents, 'register_controller_window']) {
             for (const data of [undefined, null, 'text', {}, { dept: 'unknown', window: 'window1', ticketId }, { dept: '__proto__', window: 'window1', ticketId }]) {
@@ -314,6 +373,71 @@ async function runFaults(databaseEnv) {
         assert.equal((await queueOf(two)).waitingQueue.national[0].id, ticketId, 'the ticket is still waiting');
         assert.equal(child.exitCode, null, 'the server is still running');
 
+        // The log says who handled each ticket; the screens do not.
+        const act = async (name, data, done) => {
+            const state = await event(two, 'queue_update', () => two.emit(name, { dept: 'national', window: 'window1', ...data }), done);
+            assert.doesNotMatch(JSON.stringify(state), /@test\.local/);
+        };
+        const serving = state => state.currentServing.national.window1;
+        const free = state => !serving(state);
+        const waitingId = async () => (await queueOf(two)).waitingQueue.national[0].id;
+        await act('assign_ticket', { ticketId }, serving);
+        await act('requeue_ticket', {}, free);
+        await act('acknowledge_requeue_ticket', { ticketId }, state => !state.waitingQueue.national[0].requeueTime);
+        await act('assign_ticket', { ticketId }, serving);
+        await act('complete_ticket', {}, free);
+        await issue(kiosk);
+        await act('assign_ticket', { ticketId: await waitingId() }, serving);
+        await act('terminate_ticket', {}, free);
+        await issue(kiosk);
+        const lastId = await waitingId();
+        await act('manual_requeue_waiting_ticket', { ticketId: lastId }, state => state.waitingQueue.national[0]?.requeueTime);
+        await act('manual_terminate_waiting_ticket', { ticketId: lastId }, state => !state.waitingQueue.national.length);
+        const handled = (await logsOf('ticket_logs?liveOnly=true', adminCookie)).filter(log => log.action !== 'ISSUED');
+        assert.equal(handled.length, 9);
+        for (const log of handled) assert.equal(log.staff, 'two@test.local', log.action);
+
+        // Call Next: priority first, then in order of arrival, without customers who are away.
+        const issueType = async isPriority => (await event(kiosk, 'ticket_assigned', () => kiosk.emit('issue_ticket', { dept: 'national', isPriority }))).label;
+        const callNext = async () => {
+            let called;
+            await act('call_next', {}, state => { called = serving(state)?.label; return called; });
+            await act('complete_ticket', {}, free);
+            return called;
+        };
+        const [away, regular, priority, later] = [await issueType(false), await issueType(false), await issueType(true), await issueType(true)];
+        const awayId = await waitingId();
+        await act('manual_requeue_waiting_ticket', { ticketId: awayId }, state => state.waitingQueue.national.some(ticket => ticket.requeueTime));
+        assert.deepEqual([await callNext(), await callNext(), await callNext()], [priority, later, regular]);
+        two.emit('call_next', { dept: 'national', window: 'window1' });
+        assert.equal(serving(await queueOf(two)), null, 'nobody is called while the only customer is away');
+        await act('acknowledge_requeue_ticket', { ticketId: awayId }, state => !state.waitingQueue.national[0].requeueTime);
+        assert.equal(await callNext(), away, 'a customer who came back is called');
+
+        // Two windows and a double press never call one customer twice, or two customers to one window.
+        const three = [await issueType(false), await issueType(false), await issueType(false)];
+        const both = await event(two, 'queue_update', () => {
+            for (const window of ['window1', 'window1', 'window2']) two.emit('call_next', { dept: 'national', window });
+        }, state => serving(state) && state.currentServing.national.window2);
+        assert.deepEqual([serving(both).label, both.currentServing.national.window2.label], three.slice(0, 2));
+        assert.deepEqual((await queueOf(two)).waitingQueue.national.map(ticket => ticket.label), [three[2]]);
+
+        // A window in use obeys only the person who holds it.
+        const other = await connect(adminCookie);
+        for (const name of windowEvents) {
+            await event(other, 'ticket_error', () => other.emit(name, { dept: 'national', window: 'window1', ticketId: 'x' }), data => /another staff/.test(data.error));
+        }
+        assert.equal(serving(await queueOf(two)).label, three[0]);
+
+        // Presses at the same time end a ticket once.
+        const endings = async label => (await logsOf('ticket_logs?liveOnly=true', adminCookie)).filter(log => log.label === label && /COMPLETED|TERMINATED|PENDING_REQUEUE/.test(log.action)).length;
+        await event(two, 'queue_update', () => {
+            for (const name of ['complete_ticket', 'complete_ticket', 'terminate_ticket', 'requeue_ticket']) two.emit(name, { dept: 'national', window: 'window1' });
+        }, free);
+        await new Promise(resolve => setTimeout(resolve, 100));
+        assert.equal(await endings(three[0]), 1);
+        assert.deepEqual((await queueOf(two)).waitingQueue.national.map(ticket => ticket.label), [three[2]]);
+
         // Two customers arrive together on a new day that has not been reset yet.
         fs.writeFileSync(nextDayFlag, '');
         const secondKiosk = await connect();
@@ -328,6 +452,107 @@ async function runFaults(databaseEnv) {
         await start();
         assert.equal((await login('default@test.local', 'DefaultTest123!')).status, 401, 'the default login stays gone');
         assert.equal((await login('boss@test.local', 'RenamedTest123!')).status, 200);
+
+        // A backup is made at start, and admins can see it and make another.
+        const backupStatus = (method, cookie) => fetch(base + '/api/backup', { method, headers: { Cookie: cookie } });
+        let backup = {};
+        for (let attempt = 0; attempt < 100 && !backup.lastBackup; attempt++) {
+            await new Promise(resolve => setTimeout(resolve, 20));
+            backup = await (await backupStatus('GET', await cookieOf('boss@test.local', 'RenamedTest123!'))).json();
+        }
+        assert.equal(backup.folder, path.join(temporary, 'backups'));
+        assert.equal(backup.sameComputer, true);
+        assert.equal((await backupStatus('GET', '')).status, 401);
+        assert.equal((await backupStatus('POST', await cookieOf('two@test.local', 'StaffTest123!'))).status, 403);
+        const again = await backupStatus('POST', await cookieOf('boss@test.local', 'RenamedTest123!'));
+        assert.equal(again.status, 200);
+        assert.ok((await again.json()).lastBackup >= backup.lastBackup);
+        const saved = JSON.parse(fs.readFileSync(path.join(temporary, 'backups', phDay(Date.now()), 'database.json'), 'utf8'));
+        assert.ok(saved.employee_accounts.some(account => account.email === 'boss@test.local' && account.passwordHash));
+
+        // The password printed in the setup guide only lets its owner choose a new one.
+        const bossCookie = await cookieOf('boss@test.local', 'RenamedTest123!');
+        const change = (email, currentPassword, newPassword) => post('/api/local-change-password', { email, currentPassword, newPassword });
+        await post('/api/set-role', { email: 'new@test.local', role: 'admin', localPassword: 'Admin@12345' }, bossCookie);
+        const firstLogin = await login('new@test.local', 'Admin@12345');
+        assert.equal(firstLogin.status, 403);
+        assert.equal(firstLogin.headers.get('set-cookie'), null, 'no login until the password is changed');
+        assert.equal((await firstLogin.json()).mustChangePassword, true);
+        assert.equal((await change('new@test.local', 'Admin@12345', 'Admin@12345')).status, 400);
+        assert.equal((await change('New@test.local', 'Admin@12345', 'ChosenTest123!')).status, 200);
+        assert.equal((await login('new@test.local', 'ChosenTest123!')).status, 200);
+
+        // A new password signs out the other devices, not the one that changed it.
+        const [here, elsewhere] = [await cookieOf('new@test.local', 'ChosenTest123!'), await cookieOf('new@test.local', 'ChosenTest123!')];
+        assert.equal((await post('/api/local-change-password', { email: 'new@test.local', currentPassword: 'ChosenTest123!', newPassword: 'SecondTest123!' }, here)).status, 200);
+        assert.deepEqual([(await backupStatus('GET', here)).status, (await backupStatus('GET', elsewhere)).status], [200, 401]);
+        assert.equal((await change('new@test.local', 'SecondTest123!', 'ChosenTest123!')).status, 200);
+
+        // The server checks new accounts itself, not only the form, and keeps only the fields it knows.
+        for (const account of [
+            { email: 'x@test.local', role: 'wizard', localPassword: 'StaffTest123!' },
+            { email: 'x@test.local', localPassword: 'StaffTest123!' },
+            { email: 'x@test.local', role: 'controller', localPassword: 'a' },
+            { email: 'not-an-email', role: 'controller', localPassword: 'StaffTest123!' },
+            { email: '<b>x</b>@test.local', role: 'controller', localPassword: 'StaffTest123!' }
+        ]) assert.equal((await post('/api/set-role', account, bossCookie)).status, 400, JSON.stringify(account));
+        await post('/api/set-role', { email: 'fields@test.local', role: 'controller', localPassword: 'StaffTest123!', firstName: 'Ana', passwordHash: 'x', extra: 'x' }, bossCookie);
+        const stored = (await logsOf('roles', bossCookie, 'roles')).find(account => account.email === 'fields@test.local');
+        assert.deepEqual([stored.firstName, stored.extra], ['Ana', undefined]);
+
+        // Unreadable requests get a short answer without details of the server.
+        const unreadable = await fetch(base + '/api/local-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{bad' });
+        assert.equal(unreadable.status, 400);
+        assert.deepEqual(await unreadable.json(), { success: false, error: 'The request could not be read' });
+        assert.equal((await fetch(base + '/api/local-login', { method: 'POST' })).status, 400);
+        assert.equal((await fetch(base + '/api/system-logs/ticket_logs/bad', { method: 'DELETE', headers: { Cookie: bossCookie } })).status, 400);
+
+        // Five wrong guesses make that account wait, on both addresses that check a password.
+        const guesses = await Promise.all([1, 2, 3, 4, 5, 6].map(() => login('NEW@test.local', 'wrong')));
+        assert.deepEqual(guesses.map(response => response.status).sort(), [401, 401, 401, 401, 401, 429]);
+        assert.equal((await login('new@test.local', 'ChosenTest123!')).status, 429, 'even the right password waits');
+        assert.equal((await change('new@test.local', 'ChosenTest123!', 'OtherTest123!')).status, 429);
+        assert.equal((await login('boss@test.local', 'RenamedTest123!')).status, 200, 'other accounts are not affected');
+
+        // An account has the role a super admin gave it, whatever its email is, also after a restart.
+        const roleOf = async (email, password) => (await (await post('/api/get-role', {}, await cookieOf(email, password))).json()).role;
+        const setRole = async (email, role, localPassword) => assert.equal((await post('/api/set-role', { email, role, localPassword }, bossCookie)).status, 200);
+        await setRole('marviccanque@gmail.com', 'controller', 'StaffTest123!');
+        assert.equal(await roleOf('marviccanque@gmail.com', 'StaffTest123!'), 'controller', 'no email is a super admin by itself');
+        await setRole('one@test.local', 'controller');
+        assert.equal(await roleOf('one@test.local', 'StaffTest123!'), 'controller', 'a banned person can return as staff');
+        await setRole('default@test.local', 'admin', 'BuiltInTest123!');
+        assert.equal(await roleOf('default@test.local', 'BuiltInTest123!'), 'admin');
+
+        // Deleting by range reaches ticket logs only, so an admin cannot erase who logged in.
+        const plainAdmin = await cookieOf('default@test.local', 'BuiltInTest123!');
+        const everything = { start: '2020-01-01', end: '2020-01-02' };
+        for (const collections of [['auth_logs'], ['ticket_logs', 'employee_accounts']]) {
+            assert.equal((await post('/api/system-logs/delete_range', { ...everything, collections }, plainAdmin)).status, 400);
+        }
+        assert.equal((await post('/api/system-logs/delete_range', { ...everything, collections: ['master_history', 'ticket_logs'] }, plainAdmin)).status, 200);
+        const authLog = (await logsOf('auth_logs', plainAdmin))[0];
+        const removal = await fetch(`${base}/api/system-logs/auth_logs/${authLog._id}`, { method: 'DELETE', headers: { Cookie: plainAdmin } });
+        assert.equal(removal.status, 400);
+        assert.ok((await logsOf('auth_logs', plainAdmin)).some(log => log._id === authLog._id), 'the login record is still there');
+
+        await stop();
+        await start();
+        assert.equal(await roleOf('default@test.local', 'BuiltInTest123!'), 'admin', 'a restart does not promote the built-in account again');
+
+        // One device cannot fill the queue, also not by connecting again.
+        const flood = async client => {
+            let taken = 0;
+            client.on('ticket_assigned', () => { taken++; });
+            for (let i = 0; i < 40; i++) client.emit('issue_ticket', { dept: 'civil' });
+            await event(client, 'ticket_error', () => client.emit('issue_ticket', { dept: 'unknown' }), data => data.error === 'Invalid department');
+            await new Promise(resolve => setTimeout(resolve, 500));
+            return taken;
+        };
+        assert.equal(await flood(await connect()), 30);
+        assert.equal(await flood(await connect()), 0, 'a new connection does not start a new count');
+        fs.writeFileSync(nextDayFlag, '');
+        assert.equal((await login('new@test.local', 'ChosenTest123!')).status, 200, 'the wait ends');
     } finally {
         await stop();
         fs.rmSync(temporary, { recursive: true, force: true });

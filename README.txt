@@ -1,4 +1,4 @@
-OFFLINE SETUP: See OFFLINE-SETUP.md for launch, LAN access, voice setup, and backups.
+OFFLINE SETUP: See docs/OFFLINE-SETUP.md for launch, LAN access, voice setup, and backups.
 
 PSA Queuing
 
@@ -223,6 +223,19 @@ BENEFITS
 - Historical analytics
 
 ============================================================
+PROJECT FOLDERS
+============================================================
+
+server/         Queue server, database and daily backup code
+public/         Web pages, styles, scripts and images
+online-status/  Online ticket page (hosted on Render from this folder; do not move or rename)
+executables/    Launchers and kiosk app
+tools/          Setup, restore and build scripts
+tests/          Automated tests (run: npm test)
+docs/           Setup guide and design notes
+data/           Records and settings on this PC (not in Git)
+
+============================================================
 VERSION INFORMATION
 ============================================================
 
@@ -236,7 +249,7 @@ Use start_psa_queuing_local.bat to run PSA Queuing from the local PC/LAN without
 
 Default local admin (Super Admin):
 Email: admin@psa.local
-Password: Admin@12345
+Password: Admin@12345 (first login only; you must choose a new one)
 
 Local data is saved to data\psa-queuing-local.json and is ignored by Git.
 Technology Stack: Node.js, Express.js, local JSON storage, Socket.IO, HTML, CSS, JavaScript

@@ -10,10 +10,10 @@
   "version": "1.0.0",
   "type": "commonjs",
   "description": "",
-  "main": "server.js",
+  "main": "server/server.js",
   "scripts": {
-    "test": "node --test tools/test-offline.cjs tools/test-reliability.cjs tools/test-ticket-status.cjs tools/test-stats.cjs",
-    "start": "node server.js"
+    "test": "node --test tests/test-backup.cjs tests/test-offline.cjs tests/test-reliability.cjs tests/test-ticket-status.cjs tests/test-stats.cjs",
+    "start": "node server/server.js"
   },
   "keywords": [],
   "author": "",

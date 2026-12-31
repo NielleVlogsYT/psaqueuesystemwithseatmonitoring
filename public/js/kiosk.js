@@ -10,7 +10,7 @@ let kioskMediaIndex = 0;
 let kioskMediaTimer = null;
 let isKioskActive = true;
 const KIOSK_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
-const NO_SEAT_INFO = 'Seat information unavailable';
+const NO_SEAT_INFO = 'Wala pang info sa mga upuan';
 let seatText = NO_SEAT_INFO;
 
 const serviceNames = {
@@ -197,6 +197,26 @@ function setSeatText(text) {
     document.getElementById('seatStatus').textContent = text;
 }
 
+// Shrinks the ticket window until everything is visible, so it never scrolls.
+// Measures the content itself: scrollHeight can stay 1px too big and would shrink the ticket to nothing.
+function fitResult() {
+    const content = document.getElementById('resultContent');
+    const box = content.parentElement;
+    const fits = () => {
+        const { top, height } = content.getBoundingClientRect();
+        const padding = top - box.getBoundingClientRect().top;
+        return height + 2 * padding <= document.getElementById('resultOverlay').clientHeight - 32;
+    };
+    box.style.overflowY = 'hidden';
+    for (let zoom = 1; zoom > 0.2; zoom -= 0.02) {
+        content.style.setProperty('--fit', zoom);
+        if (fits()) return;
+    }
+    // A readable ticket that scrolls is better than one too small to read.
+    content.style.setProperty('--fit', 1);
+    box.style.overflowY = 'auto';
+}
+
 function showResult(ticketData) {
     isProcessing = false;
     resetKioskIdleTimer();
@@ -208,9 +228,9 @@ function showResult(ticketData) {
         <div class="ticket-link">
             <div class="ticket-qr">${ticketData.qrSvg}</div>
             <div>
-                <p class="ticket-link-title">Scan to follow your number.</p>
-                <p>Please return when 3 people are ahead of you.</p>
-                <p>If you miss your call, you have 10 minutes to return.</p>
+                <p class="ticket-link-title">I-scan para masundan ang pila sa phone mo.</p>
+                <p>Bumalik ka na kapag 3 tao na lang ang nauuna sa iyo.</p>
+                <p>Kung wala ka noong tinawag ka, may 10 minuto ka para bumalik.</p>
             </div>
         </div>` : '';
 
@@ -218,21 +238,23 @@ function showResult(ticketData) {
         <div class="text-success mb-3">
             <i class="fas fa-check-circle fa-3x"></i>
         </div>
-        <h3 class="font-weight-bold">Ticket Issued!</h3>
+        <h3 class="font-weight-bold">Ito na ang ticket mo!</h3>
         <p class="text-muted mb-0">${serviceInfo.title}</p>
         <p class="badge ${ticketData.isPriority ? 'badge-danger' : (ticketData.isUpdating ? 'badge-warning' : (ticketData.isLcro ? 'badge-info' : 'badge-primary'))}">${ticketData.isPriority ? 'Priority Lane' : (ticketData.isUpdating ? 'Follow Up' : (ticketData.isLcro ? 'LCRO' : 'Regular Lane'))}</p>
         <div class="ticket-receipt">
-            <small class="text-muted d-block mb-1">YOUR QUEUE NUMBER</small>
+            <small class="text-muted d-block mb-1">ANG NUMBER MO</small>
             <span class="ticket-label-large">${ticketData.label}</span>
         </div>
         <p class="ticket-ahead">${ticketData.aheadText}</p>
         <p class="seat-status">${seatText}</p>
         ${ticketLink}
-        <p class="small text-muted mt-3">Please wait for this number to be called.<br>Resetting in ${seconds} seconds...</p>
+        <p class="small text-muted mt-3">Hintayin mong tawagin ang number mo.<br>Magsasara ito sa loob ng ${seconds} segundo...</p>
         <button class="btn btn-outline-primary mt-2" onclick="closeAll()">Done</button>
     `;
 
     resultOverlay.style.display = 'flex';
+    fitResult();
+    document.fonts?.ready.then(fitResult); // late fonts change the height
     resultOverlay.querySelector('button').focus();
     
     if (ticketTimeoutId) {
@@ -254,18 +276,20 @@ socket.on('seat_status', ({ text }) => setSeatText(text));
 socket.on('disconnect', () => setSeatText(NO_SEAT_INFO));
 
 socket.on('ticket_error', (err) => {
-    const msg = err && err.error ? err.error : (err && err.message) || 'Ticket request failed';
+    console.error('Ticket request failed:', err);
     const resultOverlay = document.getElementById('resultOverlay');
     const resultContent = document.getElementById('resultContent');
     resultContent.innerHTML = `
         <div class="text-danger mb-3">
             <i class="fas fa-exclamation-triangle fa-3x"></i>
         </div>
-        <h3 class="font-weight-bold">Request Failed</h3>
-        <p class="text-muted mb-3">${msg}</p>
+        <h3 class="font-weight-bold">Hindi nakuha ang ticket</h3>
+        <p class="text-muted mb-3">Subukan mo ulit. Kung ayaw pa rin, magsabi sa staff.</p>
         <button class="btn btn-outline-primary mt-2" onclick="closeAll()">OK</button>
     `;
     resultOverlay.style.display = 'flex';
+    fitResult();
+    document.fonts?.ready.then(fitResult); // late fonts change the height
     resultOverlay.querySelector('button').focus();
     isProcessing = false;
     resetKioskIdleTimer();

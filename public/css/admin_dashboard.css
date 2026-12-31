@@ -432,7 +432,8 @@ td > .delete-btn, td > .btn-edit-account { margin-left: -12px; }
 .setting-action .btn-action { min-width: 104px; }
 .setting-details { flex: 1; min-width: 0; }
 .setting-details h3 { font-size: 1rem; font-weight: 600; }
-.setting-details p { color: var(--text-secondary); font-size: 0.875rem; }
+.setting-details p { color: var(--text-secondary); font-size: 0.875rem; overflow-wrap: anywhere; }
+.setting-details p.text-error { color: var(--danger-text); }
 
 .toggle-switch { position: relative; display: block; width: 52px; height: 30px; }
 .toggle-switch input { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; opacity: 0; cursor: pointer; }

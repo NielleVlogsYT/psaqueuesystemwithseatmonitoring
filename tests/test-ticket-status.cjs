@@ -2,9 +2,9 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
 const http = require('node:http');
-const { seatText, aheadText, ticketMessage } = require('../online-status/messages');
+const { seatText, aheadText, kioskSeatText, kioskAheadText, ticketMessage } = require('../online-status/messages');
 const { createStatusServer } = require('../online-status/server');
-const { getSeats, buildSnapshot, createSender, checkStatusUrl } = require('../ticket-status');
+const { getSeats, buildSnapshot, createSender, checkStatusUrl } = require('../server/ticket-status');
 
 const ticket = (fields) => ({ seats: { status: 'available', count: 5 }, tickets: { a: { label: 'NID-R-025', ...fields } } });
 const say = (snapshot, age = 0) => { const { title, detail } = ticketMessage(snapshot, 1000, 'a', 1000 + age); return [title, detail]; };
@@ -15,6 +15,9 @@ test('seat and people-ahead wording', () => {
     assert.equal(seatText({ status: 'full', count: 0 }), 'No free seats right now. You may wait outside.');
     assert.equal(seatText({ status: 'unavailable', count: 0 }), 'Seat information unavailable');
     assert.deepEqual([0, 1, 8].map(aheadText), ['You may be next', 'About 1 person ahead', 'About 8 people ahead']);
+    assert.deepEqual([['available', 5], ['full', 0], ['unavailable', 0]].map(([status, count]) => kioskSeatText({ status, count })),
+        ['May 5 o higit pang bakanteng upuan', 'Puno na ang mga upuan. Puwede kang maghintay sa labas.', 'Wala pang info sa mga upuan']);
+    assert.deepEqual([0, 1, 8].map(kioskAheadText), ['Baka ikaw na ang susunod', 'Mga isang tao na lang ang nauuna sa iyo', 'Mga 8 tao pa ang nauuna sa iyo']);
 });
 
 test('ticket messages follow the priority order in the design', () => {
@@ -102,11 +105,11 @@ test('snapshot counts the right list and leaves private fields out', () => {
         ] },
         currentServing: { national: { window1: null }, civil: { window2: { id: '5', label: 'CR-R-001', code: 's' }, window1: { id: '6', label: 'CR-R-000' } } }
     };
-    assert.deepEqual(buildSnapshot(queueStore, seats, () => 'Window 2'), { seats, tickets: {
+    assert.deepEqual(buildSnapshot(queueStore, seats, (dept, window) => `${dept} ${window}`), { seats, tickets: {
         p: { label: 'NID-P-001', state: 'waiting', ahead: 0 },
         f: { label: 'NID-F-001', state: 'waiting', ahead: 1 },
         m: { label: 'NID-R-002', state: 'missed', returnBy: 601000 },
-        s: { label: 'CR-R-001', state: 'serving', window: 'Window 2' }
+        s: { label: 'CR-R-001', state: 'serving', window: 'civil window2' }
     } });
 });
 

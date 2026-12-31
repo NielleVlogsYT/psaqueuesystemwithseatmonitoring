@@ -18,6 +18,19 @@ function aheadText(ahead) {
     return `About ${ahead} ${ahead === 1 ? 'person' : 'people'} ahead`;
 }
 
+// The kiosk speaks casual Tagalog; the online page stays in English.
+function kioskSeatText({ status, count }) {
+    if (status === 'available') return `May ${count} o higit pang bakanteng upuan`;
+    if (status === 'full') return 'Puno na ang mga upuan. Puwede kang maghintay sa labas.';
+    return 'Wala pang info sa mga upuan';
+}
+
+function kioskAheadText(ahead) {
+    if (ahead === 0) return 'Baka ikaw na ang susunod';
+    if (ahead === 1) return 'Mga isang tao na lang ang nauuna sa iyo';
+    return `Mga ${ahead} tao pa ang nauuna sa iyo`;
+}
+
 function ticketMessage(snapshot, receivedAt, code, now) {
     const ticket = snapshot && Object.hasOwn(snapshot.tickets, code) ? snapshot.tickets[code] : null;
     const label = ticket ? ticket.label : '';
@@ -38,4 +51,4 @@ function ticketMessage(snapshot, receivedAt, code, now) {
     return { label, title: aheadText(ticket.ahead), detail };
 }
 
-module.exports = { seatText, aheadText, ticketMessage };
+module.exports = { seatText, aheadText, kioskSeatText, kioskAheadText, ticketMessage };
